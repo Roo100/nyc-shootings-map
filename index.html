@@ -316,7 +316,7 @@
     <div class="caution-note"><strong>Interpretive caution:</strong> demographic overlays describe neighborhood population context, not the race or ethnicity of shooting victims or offenders.</div>
   </header>
   <section class="panel">
-    <div id="statusBox" class="status"><strong>Loading live data.</strong> Fetching shooting incidents and 2010 NTA boundaries from live URLs. Neighborhood race/ethnicity demographics are loaded from ACS tract data and aggregated to NTAs for the selected comparison year. This can take a little time because the file spatially assigns incidents to NTA polygons in your browser.</div>
+    <div id="statusBox" class="status"><strong>Loading live data.</strong> Fetching shooting incidents and 2010 NTA boundaries from live URLs. Neighborhood race/ethnicity context uses an embedded NTA demographic profile so the page does not depend on a browser-blocked Census API request. This can take a little time because the file spatially assigns incidents to NTA polygons in your browser.</div>
     <div class="read-box"><strong>How to read the chart:</strong> the diagonal line marks no change. Points below the line had fewer shootings in the comparison year than the baseline year. Points above the line had more shootings. Points far from the line show larger changes. Use the dropdowns to compare years and filter by borough or category.</div>
     <div class="default-note"><strong>Why 2021 and 2025?</strong> The dashboard defaults to 2021 and 2025 to compare the post-pandemic shooting surge with the most recent full year of incident-level data.</div>
     <div class="toolbar" aria-label="Scatter plot controls">
@@ -344,7 +344,7 @@
       <div id="topTableWrap"></div>
     </div>
     <div id="customTooltip"></div>
-    <p class="note"><strong>Sources:</strong> NYPD Shootings (2006–Present), NYC Open Data; 2010 Neighborhood Tabulation Areas, WGS84 GeoJSON boundary file; ACS race/ethnicity data aggregated from census tracts to NTAs using the NYC tract-to-NTA equivalency table; ACS-style employment context keyed to the selected comparison year. Race/ethnicity in the hover overlay describes <strong>neighborhood population demographics</strong>, not victim or offender race.</p>
+    <p class="note"><strong>Sources:</strong> NYPD Shootings (2006–Present), NYC Open Data; 2010 Neighborhood Tabulation Areas, WGS84 GeoJSON boundary file; embedded NTA race/ethnicity demographic profile; ACS-style employment context keyed to the selected comparison year. Race/ethnicity in the hover overlay describes <strong>neighborhood population demographics</strong>, not victim or offender race.</p>
     <p class="limitations-note"><strong>Limitations:</strong> shooting incident counts do not measure all forms of community harm, fear, trauma, underreporting, or residents’ perceptions of safety. Counts should be interpreted alongside community conditions and local prevention capacity.</p>
   </section>
 </main>
@@ -447,11 +447,11 @@ function matchDemo(featureProps,demoMap){
 }
 async function loadData(){
   try{
-    setStatus('<strong>Loading NTA boundary layer.</strong> Pulling the WGS84 NTA boundary GeoJSON. Neighborhood race/ethnicity demographics load from ACS tract race data and aggregate to NTA for the selected comparison year; embedded NTA profiles remain as a fallback only.');
+    setStatus('<strong>Loading NTA boundary layer.</strong> Pulling the WGS84 NTA boundary GeoJSON. Neighborhood race/ethnicity context uses the embedded NTA demographic profile, avoiding the Census API browser fetch that can be blocked by CORS.');
     const geo=await fetchJson(URLS.ntaGeo);
     const demoMap=parseDemographics();
     const ntas=(geo.features||[]).map(f=>{const p=f.properties||{};const code=getProp(p,['nta2020','NTA2020','ntacode','NTACode','NTAcode','nta_code'])||'';const name=getProp(p,['ntaname','NTAName','nta_name','name'])||code;const boro=getProp(p,['boroname','BoroName','boro_name','boro'])||'';const centroid=centroidOf(f);return {feature:f,bbox:bboxOf(f),code,name,boro,centroid,demo:matchDemo(p,demoMap),counts:{}}});
-    setStatus('<strong>Loading shooting incidents.</strong> Pulling 2016–2025 NYPD shooting records and assigning each record to a WGS84 NTA polygon using a pure JavaScript spatial join. Demographics are attached by NTA code; race/ethnicity is refreshed from ACS data for the selected comparison year.');
+    setStatus('<strong>Loading shooting incidents.</strong> Pulling 2016–2025 NYPD shooting records and assigning each record to a WGS84 NTA polygon using a pure JavaScript spatial join. Demographics are attached by NTA code from the embedded profile.');
     const shootingsRaw=await fetchJson(SHOOTINGS_URL);
     const shootings=shootingsRaw.filter(s=>{const y=getYear(s.occur_date);return y>=2016&&y<=2025;});
     let assigned=0, skipped=0;
@@ -477,7 +477,7 @@ async function loadData(){
     if(assigned===0){
       setStatus(`<strong>Loaded, but no incidents joined to NTAs.</strong> The shooting records loaded, but no points landed inside the NTA polygons. This usually means the browser blocked one live URL or the live shooting URL returned records without usable latitude/longitude. This version uses encoded Socrata URLs and a pure JavaScript point-in-polygon test.`,'error');
     } else {
-      setStatus(`<strong>Loaded.</strong> Assigned ${assigned.toLocaleString()} shooting records to ${NTA_POINTS.length.toLocaleString()} NTAs. Embedded fallback demographic matches loaded for ${demoMatches.toLocaleString()} plotted NTAs; selected-year ACS race/ethnicity loads after the chart appears. ${skipped?`${skipped.toLocaleString()} records were skipped or outside NTA boundaries.`:''}`,'ok');
+      setStatus(`<strong>Loaded.</strong> Assigned ${assigned.toLocaleString()} shooting records to ${NTA_POINTS.length.toLocaleString()} NTAs. Embedded demographic matches loaded for ${demoMatches.toLocaleString()} plotted NTAs. ${skipped?`${skipped.toLocaleString()} records were skipped or outside NTA boundaries.`:''}`,'ok');
     }
   }catch(err){
     console.error(err);
@@ -584,50 +584,15 @@ async function fetchAcsRaceByTract(acsYear){
 }
 async function ensureRaceForYear(year){
   const acsYear = selectedAcsRaceYear(year);
-  if(RACE_BY_YEAR[acsYear] || RACE_LOAD_STATE[acsYear] === 'loading') return;
-  RACE_LOAD_STATE[acsYear] = 'loading';
-  setStatus(`<strong>Loading race/ethnicity demographics.</strong> Pulling ACS ${acsYear} 5-year tract race data and aggregating it to NTAs for the selected comparison year. The chart remains usable while this loads.`);
-  try{
-    const [tractMap, tractRows] = await Promise.all([loadTractToNta(), fetchAcsRaceByTract(acsYear)]);
-    const out = {};
-    for(const row of tractRows){
-      const nta = tractMap.get(row.geoid);
-      if(!nta) continue;
-      if(!out[nta]) out[nta] = {code:nta,total:0,hispanicCount:0,whiteCount:0,blackCount:0,asianCount:0,otherCount:0};
-      out[nta].total += row.total;
-      out[nta].hispanicCount += row.hispanic;
-      out[nta].whiteCount += row.white;
-      out[nta].blackCount += row.black;
-      out[nta].asianCount += row.asian;
-      out[nta].otherCount += row.other;
-    }
-    for(const v of Object.values(out)){
-      const t = v.total || 0;
-      v.hispanic = t ? (v.hispanicCount / t) * 100 : 0;
-      v.white = t ? (v.whiteCount / t) * 100 : 0;
-      v.black = t ? (v.blackCount / t) * 100 : 0;
-      v.asian = t ? (v.asianCount / t) * 100 : 0;
-      v.other = t ? (v.otherCount / t) * 100 : 0;
-      v.source = acsYear === Number(year) ? `ACS ${acsYear} 5-year tract race data aggregated to NTA` : `ACS ${acsYear} 5-year tract race data used because ACS ${year} is not available`;
-      v.acsYear = acsYear;
-    }
-    RACE_BY_YEAR[acsYear] = out;
-    RACE_SOURCE_BY_YEAR[acsYear] = `ACS ${acsYear} 5-year tract race data aggregated to 2010 NTAs using NYC DCP tract-to-NTA equivalency`;
-    RACE_LOAD_STATE[acsYear] = 'loaded';
-    setStatus(`<strong>Race/ethnicity demographics loaded.</strong> ACS ${acsYear} 5-year tract race data were aggregated to ${Object.keys(out).length.toLocaleString()} NTAs. Race/ethnicity in the hover card now matches the selected comparison year when ACS data are available.`,'ok');
-    renderChart();
-  }catch(err){
-    console.error(err);
-    RACE_LOAD_STATE[acsYear] = 'error';
-    setStatus(`<strong>Race/ethnicity ACS load failed.</strong> ${err.message}. The hover card will temporarily use the embedded NTA demographic profile as a fallback, but it will be labeled as fallback/static.`,'error');
-  }
+  if(RACE_LOAD_STATE[acsYear] === 'loaded') return;
+  RACE_LOAD_STATE[acsYear] = 'loaded';
 }
 function raceFor(d, year){
   const acsYear = selectedAcsRaceYear(year);
   const live = RACE_BY_YEAR[acsYear]?.[d.code];
   if(live) return live;
   if(RACE_LOAD_STATE[acsYear] === 'loading') return {loading:true, acsYear, source:`ACS ${acsYear} race/ethnicity data is still loading for the selected comparison year`};
-  if(d.demo) return {...d.demo, fallback:true, acsYear, source:`Fallback embedded NTA demographic profile; ACS ${acsYear} race data has not loaded yet`};
+  if(d.demo) return {...d.demo, source:'Embedded NTA race/ethnicity demographic profile'};
   return null;
 }
 function currentRows(){
@@ -647,7 +612,7 @@ function demoBars(demo){
   if(!rows.length) return '<div class="small-note">Race/ethnicity record loaded, but expected ACS fields were not detected.</div>';
   const bars = rows.map(([label,k])=>{const v=Math.max(0,Math.min(100,Number(demo[k])||0));return `<div class="bar-row"><div class="bar-label">${label}</div><div class="bar-shell"><div class="bar-fill" style="width:${v}%;background:${DEMO_COLORS[k]}"></div></div><div class="bar-value">${v.toFixed(1)}%</div></div>`}).join('');
   const base = demo.total ? `<div class="small-note">Population base: ${Number(demo.total).toLocaleString()}.</div>` : '';
-  const source = demo.source ? `<div class="small-note">${demo.source}${demo.fallback ? ' — fallback/static, not selected-year ACS.' : ''}</div>` : '';
+  const source = demo.source ? `<div class="small-note">${demo.source}</div>` : '';
   return bars + base + source;
 }
 function employmentFor(d,year){
@@ -688,7 +653,7 @@ function positionTooltipAbovePoint(activeElement){
   tooltip.style.left = `${Math.max(margin,left)}px`;
   tooltip.style.top = `${Math.max(margin,top)}px`;
 }
-function showTooltip(event,element){if(!element.length){tooltip.style.display='none';chartCanvas.style.cursor='default';return} chartCanvas.style.cursor='pointer'; const active=element[0]; const p=chart.data.datasets[active.datasetIndex].data[active.index]; const pctLabel=p.pctChange==null?'n/a':`${p.pctChange>0?'+':''}${p.pctChange}%`; const absLabel=`${p.abs>0?'+':''}${p.abs}`; const shareLabel=`${p.shareShift>0?'+':''}${p.shareShift.toFixed(2)} pts`; tooltip.innerHTML=`<div class="tooltip-title">${p.name}</div><div class="tooltip-boro">${p.boro} • ${p.code||'NTA'}</div><div class="tooltip-flag" style="color:${COLORS[p.flag]};font-size:13px">Category: ${LABELS[p.flag]}</div><div class="tooltip-row"><span>${p.by} baseline count</span><strong>${p.base}</strong></div><div class="tooltip-row"><span>${p.cy} comparison count</span><strong>${p.comp}</strong></div><div class="tooltip-row"><span>Absolute change</span><strong style="color:${p.abs<=0?COLORS.IMPROVED:COLORS.WORSENED}">${absLabel}</strong></div><div class="tooltip-row"><span>Percent change</span><strong>${pctLabel}</strong></div><div class="tooltip-row"><span>Citywide share shift</span><strong>${shareLabel}</strong></div><div class="demo-title">Race/ethnicity demographics (${p.race?.acsYear||p.cy} ACS)</div>${demoBars(p.race)}<div class="demo-title">Employment demographics (${p.employment?.year||p.cy})</div>${employmentBars(p.employment)}<div class="small-note">Race/ethnicity and employment describe the neighborhood population context, not victims or offenders.</div>`; positionTooltipAbovePoint(active)}
+function showTooltip(event,element){if(!element.length){tooltip.style.display='none';chartCanvas.style.cursor='default';return} chartCanvas.style.cursor='pointer'; const active=element[0]; const p=chart.data.datasets[active.datasetIndex].data[active.index]; const pctLabel=p.pctChange==null?'n/a':`${p.pctChange>0?'+':''}${p.pctChange}%`; const absLabel=`${p.abs>0?'+':''}${p.abs}`; const shareLabel=`${p.shareShift>0?'+':''}${p.shareShift.toFixed(2)} pts`; const raceLabel=p.race?.acsYear?`${p.race.acsYear} ACS`:'NTA profile'; tooltip.innerHTML=`<div class="tooltip-title">${p.name}</div><div class="tooltip-boro">${p.boro} • ${p.code||'NTA'}</div><div class="tooltip-flag" style="color:${COLORS[p.flag]};font-size:13px">Category: ${LABELS[p.flag]}</div><div class="tooltip-row"><span>${p.by} baseline count</span><strong>${p.base}</strong></div><div class="tooltip-row"><span>${p.cy} comparison count</span><strong>${p.comp}</strong></div><div class="tooltip-row"><span>Absolute change</span><strong style="color:${p.abs<=0?COLORS.IMPROVED:COLORS.WORSENED}">${absLabel}</strong></div><div class="tooltip-row"><span>Percent change</span><strong>${pctLabel}</strong></div><div class="tooltip-row"><span>Citywide share shift</span><strong>${shareLabel}</strong></div><div class="demo-title">Race/ethnicity demographics (${raceLabel})</div>${demoBars(p.race)}<div class="demo-title">Employment demographics (${p.employment?.year||p.cy})</div>${employmentBars(p.employment)}<div class="small-note">Race/ethnicity and employment describe the neighborhood population context, not victims or offenders.</div>`; positionTooltipAbovePoint(active)}
 function renderChart(){const data=getFilteredData(); renderStats(data); renderTopTable(data); renderPolicyTakeaway(data); const maxObserved=data.length?Math.max(...data.map(d=>Math.max(d.base,d.comp))):10; const axisMax=Math.max(10,Math.ceil(maxObserved*1.18)); if(chart)chart.destroy(); chart=new Chart(chartCanvas,{type:'scatter',data:{datasets:buildDatasets(data)},options:{responsive:true,maintainAspectRatio:false,animation:{duration:350},layout:{padding:18},plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:12,usePointStyle:true,padding:18}},tooltip:{enabled:false},diagonalPlugin:{maxValue:axisMax}},scales:{x:{min:-1,max:axisMax,title:{display:true,text:`${baselineYear.value} shooting count`,font:{size:14,weight:'bold'}},ticks:{precision:0},grid:{color:'rgba(15,47,74,.055)'}},y:{min:-1,max:axisMax,title:{display:true,text:`${comparisonYear.value} shooting count`,font:{size:14,weight:'bold'}},ticks:{precision:0},grid:{color:'rgba(15,47,74,.055)'}}},onHover:showTooltip}})}
 function resetFilters(){searchBox.value=''; boroFilter.value='all'; flagFilter.value='all'; if(YEARS.includes(2021))baselineYear.value=2021; if(YEARS.includes(2025))comparisonYear.value=2025; renderChart()}
 [searchBox,baselineYear,boroFilter,flagFilter].forEach(el=>el.addEventListener('input',renderChart));
