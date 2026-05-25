@@ -48,6 +48,27 @@
       background:#fff;
       border-bottom:1px solid var(--rule);
     }
+    .top-link{
+      display:inline-block;
+      margin-bottom:18px;
+      padding:8px 12px;
+      border:1px solid var(--rule);
+      border-radius:999px;
+      background:#fff;
+      color:var(--navy);
+      font-size:12px;
+      font-weight:700;
+      letter-spacing:.08em;
+      text-decoration:none;
+      text-transform:uppercase;
+      transition:background .18s ease,color .18s ease,border-color .18s ease;
+    }
+    .top-link:hover,
+    .top-link:focus{
+      background:var(--navy);
+      border-color:var(--navy);
+      color:#fff;
+    }
     h1{
       margin:0 0 10px;
       color:var(--navy);
@@ -309,6 +330,7 @@
 <body>
 <main class="dashboard">
   <header>
+    <a class="top-link" href="https://roo100.github.io/">← Back to Portfolio</a>
     <h1>Visualizing Uneven Public Safety</h1>
     <p class="subtitle" style="font-family:Georgia,'Times New Roman',serif;font-size:20px;color:var(--navy);margin-bottom:8px;line-height:1.3;">NYC Shooting Redistribution by Neighborhood, 2016–Present</p>
     <p class="subtitle">Compare shooting incidents across NYC neighborhoods by selecting a baseline and comparison year. Each point represents one Neighborhood Tabulation Area (NTA). Hover to identify a neighborhood, then click a point to view shooting change, neighborhood race/ethnicity, and employment context.</p>
