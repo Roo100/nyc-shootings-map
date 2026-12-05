@@ -3,9 +3,7 @@ on:
   push:
     branches: [repair-dashboard-data-loading-2026-12-05]
     paths:
-      - 'index.html'
       - 'scripts/build-shooting-snapshot.mjs'
-      - '.github/workflows/build-shooting-snapshot.yml'
 permissions:
   contents: write
 jobs:
