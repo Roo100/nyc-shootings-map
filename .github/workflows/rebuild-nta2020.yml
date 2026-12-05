@@ -1,0 +1,28 @@
+name: Rebuild 2020 NTA research dataset
+on:
+  push:
+    branches: [research-refresh-2020-nta-2026-12-05]
+    paths:
+      - 'scripts/rebuild-nta2020.py'
+      - '.github/workflows/rebuild-nta2020.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research-refresh-2020-nta-2026-12-05
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install shapely==2.1.2
+      - run: python scripts/rebuild-nta2020.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/nta2020-research.json
+          git commit -m "Reconcile official incident records to all 262 2020 NTAs"
+          git push origin HEAD:research-refresh-2020-nta-2026-12-05
