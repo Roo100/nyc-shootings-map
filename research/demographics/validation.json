@@ -1,0 +1,120 @@
+{
+  "reference_period": "2020-2024",
+  "geography": "2020 NTA",
+  "crosswalk": {
+    "url": "https://data.cityofnewyork.us/api/v3/views/hm78-6dwm/export.csv?accessType=DOWNLOAD",
+    "sha256": "ee40caee14ca8fef993eadc277f428ebb79d51d22a9ae796d7f47624c556a144",
+    "tracts": 2327
+  },
+  "tables": {
+    "B03002": {
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b03002.dat",
+      "sha256": "ef1a9310905393bf477820de8edb2935c1e9bdb356be65b5ee5fb6fceda911c1",
+      "matched_tracts": 2327,
+      "fields": {
+        "population": [
+          1
+        ],
+        "white_nh": [
+          3
+        ],
+        "black_nh": [
+          4
+        ],
+        "asian_nh": [
+          6
+        ],
+        "hispanic": [
+          12
+        ],
+        "other_nh": [
+          5,
+          7,
+          8,
+          9
+        ]
+      }
+    },
+    "B15003": {
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b15003.dat",
+      "sha256": "d0c8609e958022459215c8a31d7452ef7528ee8dd70fbb6f9a99de0f491f42d7",
+      "matched_tracts": 2327,
+      "fields": {
+        "age25plus": [
+          1
+        ],
+        "less_than_hs": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        "bachelor_plus": [
+          22,
+          23,
+          24,
+          25
+        ]
+      }
+    },
+    "B23025": {
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b23025.dat",
+      "sha256": "264a5bd9367c5f58d9773fa4966fa94fe1e02f9c7106bc2ab39168d6de7c3e4a",
+      "matched_tracts": 2327,
+      "fields": {
+        "age16plus": [
+          1
+        ],
+        "civilian_labor_force": [
+          3
+        ],
+        "employed": [
+          4
+        ],
+        "unemployed": [
+          5
+        ]
+      }
+    },
+    "B17001": {
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b17001.dat",
+      "sha256": "707adda8aaff136382f4fe0858617d09062da48b1a3d2ab2e9a1047def09b531",
+      "matched_tracts": 2327,
+      "fields": {
+        "poverty_universe": [
+          1
+        ],
+        "below_poverty": [
+          2
+        ]
+      }
+    }
+  },
+  "master_sha256": "cdc2ae473551de112e30bd98ac6287443e053ea53bad163d11e1e0856d3e8422",
+  "moe_method": "Approximate 90% count MOEs by root sum of squares across disjoint cells and tracts; covariance unavailable. No percentage MOEs computed. Negative/missing counts and MOEs are null, not zero.",
+  "nta_count": 262,
+  "missing_estimates": {
+    "white_nh": 0,
+    "black_nh": 0,
+    "asian_nh": 0,
+    "hispanic": 0,
+    "other_nh": 0,
+    "less_than_hs": 0,
+    "bachelor_plus": 0,
+    "unemployed": 0,
+    "below_poverty": 0
+  },
+  "zero_population_areas": 48,
+  "limitations": "Fixed pooled estimates, not annual; ecological context only. Median household income excluded because tract medians cannot be summed or averaged to reconstruct an NTA median. Validate against published NYC Planning profiles before release."
+}

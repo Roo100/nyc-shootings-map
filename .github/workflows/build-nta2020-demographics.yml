@@ -1,0 +1,35 @@
+name: Build ACS 2024 NTA research data
+on:
+  push:
+    branches: [acs2024-nta-demographics]
+    paths:
+      - 'scripts/build-nta2020-demographics.py'
+      - '.github/workflows/build-nta2020-demographics.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Acquire and validate ACS data
+        run: python scripts/build-nta2020-demographics.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nta2020-acs2024
+          path: research/demographics/
+      - name: Preserve validated output on research branch only
+        if: github.ref == 'refs/heads/acs2024-nta-demographics'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research/demographics
+          if ! git diff --cached --quiet; then
+            git commit -m "Save validated ACS 2020–2024 NTA research tables"
+            git push
+          fi
