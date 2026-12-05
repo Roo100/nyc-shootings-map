@@ -26,7 +26,13 @@ try{
   const point=await page.evaluate(()=>{const c=Chart.getChart(document.querySelector('#scatterChart'));for(let i=0;i<c.data.datasets.length;i++){const el=c.getDatasetMeta(i).data[0];if(el)return{x:el.x,y:el.y};}return null;});
   assert.ok(point);
   await page.locator('#scatterChart').click({position:point});
-  await page.waitForFunction(()=>document.querySelector('#pointDetail')?.textContent.includes('withheld'));
+  await page.waitForFunction(()=>document.querySelector('#pointDetail')?.textContent.includes('2020–2024 ACS'));
+  assert.ok(await page.locator('#pointDetail').textContent().then(t=>t.includes('Unemployment (civilian labor force 16+)')&&t.includes('Below poverty threshold')));
+  const snapshot=await page.evaluate(async()=>await (await fetch('research/demographics/nta2020_acs2024.json')).json());
+  assert.equal(snapshot.length,262);
+  assert.equal(new Set(snapshot.map(r=>r.nta2020)).size,262);
+  assert.ok(snapshot.every(r=>r.acs_period==='2020-2024'));
+  assert.ok(snapshot.filter(r=>r.population===0).every(r=>r.black_nh_pct===null&&r.white_nh_pct===null));
   await page.locator('#resetBtn').click();
   assert.equal(await chartCount(),163);
   await page.locator('#periodMode').selectOption('annual');
