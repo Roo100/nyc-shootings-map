@@ -1,0 +1,30 @@
+name: Build matched 2026 shooting snapshot
+on:
+  push:
+    branches: [repair-dashboard-data-loading-2026-12-05]
+    paths:
+      - 'scripts/build-shooting-ytd.mjs'
+      - '.github/workflows/build-shooting-ytd.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: repair-dashboard-data-loading-2026-12-05
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/build-shooting-ytd.mjs
+      - name: Save validated snapshot on repair branch only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/shooting-ytd-2026.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Save matched January-September 2016-2026 incident counts"
+            git push origin HEAD:repair-dashboard-data-loading-2026-12-05
+          fi
