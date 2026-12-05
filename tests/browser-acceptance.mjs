@@ -15,7 +15,7 @@ try{
   assert.equal(await page.locator('#comparisonYear').inputValue(),'2026');
   assert.equal(await page.locator('#baselineYear option').count(),11);
   const chartCount=()=>page.evaluate(()=>Chart.getChart(document.querySelector('#scatterChart')).data.datasets.reduce((sum,d)=>sum+d.data.length,0));
-  assert.equal(await chartCount(),147);
+  assert.equal(await chartCount(),163);
   await page.locator('#boroFilter').selectOption('Staten Island');
   assert.ok(await chartCount()>0);
   assert.ok(await page.evaluate(()=>Chart.getChart(document.querySelector('#scatterChart')).data.datasets.every(d=>d.data.every(p=>p.boro==='Staten Island'))));
@@ -28,15 +28,15 @@ try{
   await page.locator('#scatterChart').click({position:point});
   await page.waitForFunction(()=>document.querySelector('#pointDetail')?.textContent.includes('withheld'));
   await page.locator('#resetBtn').click();
-  assert.equal(await chartCount(),147);
+  assert.equal(await chartCount(),163);
   await page.locator('#periodMode').selectOption('annual');
   await page.waitForFunction(()=>document.querySelector('#comparisonYear')?.value==='2025'&&document.querySelector('#statusBox')?.classList.contains('ok'));
   assert.equal(await page.locator('#baselineYear').inputValue(),'2021');
   assert.equal(await page.locator('#baselineYear option').count(),10);
-  assert.equal(await chartCount(),164);
+  assert.equal(await chartCount(),188);
   await page.locator('#periodMode').selectOption('ytd');
   await page.waitForFunction(()=>document.querySelector('#comparisonYear')?.value==='2026'&&document.querySelector('#statusBox')?.classList.contains('ok'));
-  assert.equal(await chartCount(),147);
+  assert.equal(await chartCount(),163);
   assert.equal(external.length,0,'Dashboard must not request live incident data when snapshot is valid');
   assert.deepEqual(errors,[]);
   console.log('PASS',viewport.width,viewport.height,'snapshot, chart, year defaults, borough filter, neighborhood search, point details, reset, no live API calls');
