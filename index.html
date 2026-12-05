@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Visualizing Uneven Public Safety — NYC Shooting Redistribution by Neighborhood</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="vendor/chart.umd.js"></script>
   <style>
     :root {
       --navy:#12164f;
@@ -332,15 +332,15 @@
   <header>
     <a class="top-link" href="https://roo100.github.io/">← Back to Portfolio</a>
     <h1>Visualizing Uneven Public Safety</h1>
-    <p class="subtitle" style="font-family:Georgia,'Times New Roman',serif;font-size:20px;color:var(--navy);margin-bottom:8px;line-height:1.3;">NYC Shooting Redistribution by Neighborhood, 2016–Present</p>
+    <p class="subtitle" style="font-family:Georgia,'Times New Roman',serif;font-size:20px;color:var(--navy);margin-bottom:8px;line-height:1.3;">NYC Shooting Redistribution by Neighborhood, 2016–2026</p>
     <p class="subtitle">Compare shooting incidents across NYC neighborhoods by selecting a baseline and comparison year. Each point represents one Neighborhood Tabulation Area (NTA). Hover to identify a neighborhood, then click a point to view shooting change, neighborhood race/ethnicity, and employment context.</p>
     <div class="caution-note"><strong>Interpretive caution:</strong> demographic overlays describe neighborhood population context, not the race or ethnicity of shooting victims or offenders.</div>
   </header>
   <section class="panel">
-    <div id="statusBox" class="status"><strong>Loading live data.</strong> Fetching shooting incidents and 2010 NTA boundaries from live URLs. Neighborhood race/ethnicity context uses an embedded NTA demographic profile so the page does not depend on a browser-blocked Census API request. This can take a little time because the file spatially assigns incidents to NTA polygons in your browser.</div>
+    <div id="statusBox" class="status" role="status" aria-live="polite"><strong>Loading live data.</strong> Checking the saved annual data snapshot, then fetching official records if needed.</div><button id="retryDataBtn" type="button" hidden>Retry data loading</button>
     <div class="read-box"><strong>How to read the chart:</strong> the diagonal line marks no change. Points below the line had fewer shootings in the comparison year than the baseline year. Points above the line had more shootings. Points far from the line show larger changes. Use the dropdowns to compare years and filter by borough or category, hover to identify a neighborhood, then click a point to see its summary below the chart.</div>
-    <div class="read-box"><strong>How "Lower Count, Larger Share" is calculated:</strong> this category appears when a neighborhood's shooting count goes down, but its share of all citywide shootings goes up. The dashboard calculates share as <strong>neighborhood shootings / total citywide shootings</strong> for each selected year, then compares those percentages. This can happen when shootings fall in that neighborhood, but fall even faster across the city overall. In plain terms, the neighborhood improved in raw count, but shootings became more concentrated there relative to the rest of New York City.</div>
-    <div class="default-note"><strong>Why the latest year?</strong> The dashboard defaults to the current year as the comparison year, so 2026 appears in the comparison dropdown.</div>
+    <div class="read-box"><strong>How "Lower Count, Larger Share" is calculated:</strong> this category appears when a neighborhood's shooting count goes down, but its share of all citywide shootings goes up. The dashboard calculates share as <strong>neighborhood shootings / all citywide shooting incidents in the source dataset</strong> for each selected year, then compares those percentages. Incidents without a usable neighborhood match remain in the citywide denominator. This can happen when shootings fall in that neighborhood, but fall even faster across the city overall. In plain terms, the neighborhood improved in raw count, but shootings became more concentrated there relative to the rest of New York City.</div>
+    <div class="default-note"><label for="periodMode"><strong>Comparison period</strong></label><select id="periodMode" disabled><option value="ytd">January–September (2016–2026)</option><option value="annual">Full calendar year (2016–2025)</option></select><p id="periodNote" style="margin:8px 0 0" aria-live="polite">Year-to-date comparisons use January 1–September 30 of every selected year. The 2026 neighborhood-level data are not a complete calendar year.</p></div>
     <div class="toolbar" aria-label="Scatter plot controls">
       <div><label for="searchBox">Search NTA</label><input id="searchBox" type="search" placeholder="Example: Brownsville, Harlem, Jamaica" disabled /></div>
       <div><label for="baselineYear">Baseline year</label><select id="baselineYear" disabled></select></div>
@@ -366,7 +366,7 @@
       </div>
       <div id="topTableWrap"></div>
     </div>
-    <p class="note"><strong>Sources:</strong> NYPD Shootings (2006–Present), NYC Open Data; 2010 Neighborhood Tabulation Areas, WGS84 GeoJSON boundary file; embedded NTA race/ethnicity demographic profile; ACS-style employment context keyed to the selected comparison year. Race/ethnicity in the selected-neighborhood summary describes <strong>neighborhood population demographics</strong>, not victim or offender race.</p>
+    <p class="note"><strong>Sources:</strong> NYPD Shootings (2006–Present), NYC Open Data; 2010 Neighborhood Tabulation Areas, WGS84 GeoJSON boundary file; Demographic overlays are temporarily withheld pending source and geography verification. Race/ethnicity in the selected-neighborhood summary describes <strong>neighborhood population demographics</strong>, not victim or offender race.</p>
     <p class="limitations-note"><strong>Limitations:</strong> shooting incident counts do not measure all forms of community harm, fear, trauma, underreporting, or residents’ perceptions of safety. Counts should be interpreted alongside community conditions and local prevention capacity.</p>
   </section>
 </main>
@@ -376,11 +376,9 @@ const URLS = {
   ntaGeo: "https://raw.githubusercontent.com/nycehs/NYC_geography/master/NTA.geo.json"
 };
 function socrataUrl(base, params){const u=new URL(base);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));return u.toString();}
-const SHOOTINGS_URL = socrataUrl(URLS.shootingsBase,{
-  '$select':'incident_key,occur_date,boro,precinct,latitude,longitude,x_coord_cd,y_coord_cd',
-  '$limit':'50000'
-});
-const CURRENT_YEAR = new Date().getFullYear();
+const FIRST_YEAR=2016, LAST_YEAR=2025, DEFAULT_BASELINE=2021, PAGE_SIZE=1000;
+const periodMode=document.getElementById('periodMode'),periodNote=document.getElementById('periodNote');let ACTIVE_PERIOD='annual';
+const BOUNDARY_FALLBACK='https://cdn.jsdelivr.net/gh/nycehs/NYC_geography@master/NTA.geo.json';
 const COLORS={IMPROVED:'#3F5F38',REDISTRIBUTION:'#B58616',WORSENED:'#C4412D',CHECK:'#A0A1AA'};
 const LABELS={IMPROVED:'Fewer shootings',REDISTRIBUTION:'Lower Count, Larger Share of Citywide Shootings',WORSENED:'More shootings',CHECK:'Little or no change'};
 const DEMO_COLORS={hispanic:'#B58616',white:'#5A679A',black:'#A83232',asian:'#2E7883',other:'#A0A1AA'};
@@ -399,7 +397,9 @@ const EMPLOYMENT_BY_YEAR={
   2025:{'Bronx':[59.0,54.8,7.1,41.0],'Brooklyn':[64.5,61.4,4.8,35.5],'Manhattan':[68.1,65.8,3.4,31.9],'Queens':[65.3,62.4,4.4,34.7],'Staten Island':[62.9,60.1,4.5,37.1]}
 };
 const chartCanvas=document.getElementById('scatterChart'), pointDetail=document.getElementById('pointDetail'), statusBox=document.getElementById('statusBox'), searchBox=document.getElementById('searchBox'), baselineYear=document.getElementById('baselineYear'), comparisonYear=document.getElementById('comparisonYear'), boroFilter=document.getElementById('boroFilter'), flagFilter=document.getElementById('flagFilter'), resetBtn=document.getElementById('resetBtn'), statsBox=document.getElementById('stats'), topTableMetric=document.getElementById('topTableMetric'), topTableWrap=document.getElementById('topTableWrap'), policyTakeaway=document.getElementById('policyTakeaway');
-let chart; let NTA_POINTS=[]; let YEARS=[]; let SELECTED_POINT_KEY=null;
+let chart; let NTA_POINTS=[]; let YEARS=[]; let SELECTED_POINT_KEY=null; let CITY_TOTALS={}; let DATA_LOADING=false;
+const retryDataBtn=document.getElementById('retryDataBtn');
+const escapeText=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setStatus(msg,mode=''){statusBox.className='status '+mode;statusBox.innerHTML=String(msg).replace(/<span[^>]*>.*?<\/span>/g,'').replace(/^<div>/,'').replace(/<\/div>$/,'')}
 function norm(s){return String(s||'').toLowerCase().replace(/&/g,'and').replace(/[^a-z0-9]+/g,' ').trim()}
 function num(v){const n=Number(String(v??'').replace(/,/g,''));return Number.isFinite(n)?n:null}
@@ -412,7 +412,50 @@ function incidentDateInfo(dateStr){
   if(Number.isNaN(d.getTime())) return null;
   return {year:d.getUTCFullYear(), monthDay:(d.getUTCMonth()+1)*100+d.getUTCDate()};
 }
-async function fetchJson(url){const r=await fetch(url);if(!r.ok) throw new Error(`${r.status} ${r.statusText} for ${url}`);return await r.json()}
+async function fetchJson(url){
+  let lastError;
+  for(let attempt=0;attempt<2;attempt++){
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),20000);
+    try{
+      const response=await fetch(url,{signal:controller.signal});
+      if(!response.ok) throw new Error('HTTP '+response.status+' from '+new URL(url).hostname);
+      return await response.json();
+    }catch(error){lastError=error;}
+    finally{clearTimeout(timeout);}
+  }
+  throw lastError;
+}
+async function loadBoundaries(){
+  let lastError;
+  for(const url of [URLS.ntaGeo,BOUNDARY_FALLBACK]){
+    try{
+      const geo=await fetchJson(url);
+      if(geo?.type!=='FeatureCollection'||!Array.isArray(geo.features)||!geo.features.length) throw new Error('Invalid or empty NTA boundary file');
+      return geo;
+    }catch(error){lastError=error;}
+  }
+  throw new Error('NTA boundary download failed: '+lastError.message);
+}
+async function fetchShootingYear(year){
+  const where="occur_date >= '"+year+"-01-01T00:00:00' AND occur_date < '"+(year+1)+"-01-01T00:00:00'";
+  const countResponse=await fetchJson(socrataUrl(URLS.shootingsBase,{'$select':'count(*)','$where':where}));
+  const expected=Number(countResponse?.[0]?.count);
+  if(!Number.isInteger(expected)||expected<=0) throw new Error('No valid source incident count for '+year);
+  const records=[];
+  for(let offset=0;offset<expected;offset+=PAGE_SIZE){
+    const page=await fetchJson(socrataUrl(URLS.shootingsBase,{'$select':'incident_key,occur_date,boro,latitude,longitude','$where':where,'$order':'incident_key ASC','$limit':String(PAGE_SIZE),'$offset':String(offset)}));
+    if(!Array.isArray(page)||page.length!==Math.min(PAGE_SIZE,expected-offset)) throw new Error('Incomplete incident download for '+year+' at offset '+offset);
+    records.push(...page);
+  }
+  const seen=new Set();
+  for(const record of records){
+    const key=String(record.incident_key??'').trim();
+    if(!key||seen.has(key)||getYear(record.occur_date)!==year) throw new Error('Duplicate, missing, or out-of-period incident in '+year);
+    seen.add(key);
+  }
+  return records;
+}
 function eachRing(feature){
   const g=feature.geometry||{};
   if(g.type==='Polygon') return g.coordinates||[];
@@ -471,18 +514,72 @@ function matchDemo(featureProps,demoMap){
   const nta2020=String(getProp(featureProps,['nta2020','NTA2020','ntacode','NTACode','NTAcode','nta_code'])||'').toUpperCase();
   const name=getProp(featureProps,['ntaname','NTAName','nta_name','name'])||'';
   const boro=getProp(featureProps,['boroname','BoroName','boro_name','boro'])||'';
-  return demoMap.get(nta2020)||demoMap.get(norm(`${boro} ${name}`))||demoMap.get(norm(name))||null;
+  return demoMap.get(nta2020)||null;
 }
-async function loadData(){
+function validateSnapshot(snapshot,period=snapshot?.period||'annual'){
+  if(!['annual','ytd'].includes(period)|| (period==='ytd'&&(snapshot?.period!=='ytd'||snapshot?.cutoff!=='09-30')) || (period==='annual'&&snapshot?.period==='ytd'))throw Error('Incorrect comparison period');
+  const finalYear=period==='ytd'?2026:LAST_YEAR;
+  const years=Array.from({length:finalYear-FIRST_YEAR+1},(_,i)=>FIRST_YEAR+i);
+  if(snapshot?.schema!==1||snapshot.source!==URLS.shootingsBase||snapshot.boundary!==URLS.ntaGeo||!Number.isFinite(Date.parse(snapshot.generatedAt))||JSON.stringify(snapshot.years)!==JSON.stringify(years)||!Array.isArray(snapshot.points)||!snapshot.points.length)throw Error('Invalid snapshot structure or provenance');
+  const codes=new Set();
+  for(const p of snapshot.points){
+    if(typeof p.code!=='string'||!p.code||codes.has(p.code)||typeof p.name!=='string'||!p.name||!['Bronx','Brooklyn','Manhattan','Queens','Staten Island'].includes(p.boro)||!p.counts||typeof p.counts!=='object')throw Error('Invalid neighborhood snapshot row');
+    codes.add(p.code);
+    for(const [year,n] of Object.entries(p.counts))if(!years.includes(Number(year))||!Number.isInteger(n)||n<0)throw Error('Invalid neighborhood count');
+  }
+  for(const year of years){
+    const total=snapshot.cityTotals?.[year], matched=snapshot.matchedByYear?.[year];
+    const sum=snapshot.points.reduce((n,p)=>n+(p.counts[year]||0),0);
+    if(!Number.isInteger(total)||total<=0||!Number.isInteger(matched)||matched<=0||matched>total||sum!==matched)throw Error('Annual reconciliation failed for '+year);
+  }
+  return snapshot;
+}
+async function loadData({forceLive=false,period=periodMode.value||'ytd'}={}){
+  if(DATA_LOADING)return;
+  DATA_LOADING=true; retryDataBtn.hidden=true;periodMode.disabled=true;
+  [searchBox,baselineYear,comparisonYear,boroFilter,flagFilter,resetBtn].forEach(e=>e.disabled=true);
   try{
-    setStatus('<strong>Loading NTA boundary layer.</strong> Pulling the WGS84 NTA boundary GeoJSON. Neighborhood race/ethnicity context uses the embedded NTA demographic profile, avoiding the Census API browser fetch that can be blocked by CORS.');
-    const geo=await fetchJson(URLS.ntaGeo);
+    if(!forceLive){
+      for(const candidate of (period==='ytd'?['ytd','annual']:['annual'])){
+        try{
+          const path=candidate==='ytd'?'data/shooting-ytd-2026.json':'data/shooting-summary.json';
+          const response=await fetch(path,{cache:'no-cache',signal:AbortSignal.timeout(10000)});
+          if(!response.ok)throw Error('Snapshot HTTP '+response.status);
+          const snapshot=validateSnapshot(await response.json(),candidate);
+          YEARS=snapshot.years;CITY_TOTALS=snapshot.cityTotals;NTA_POINTS=snapshot.points;
+          ACTIVE_PERIOD=candidate;periodMode.value=candidate;
+          periodNote.textContent=(candidate==='ytd'?'January 1–September 30 of every selected year; 2026 is incomplete.':'January 1–December 31 of every selected year; 2026 is excluded until complete data are released.')+(candidate!==period?' Requested year-to-date data could not be loaded; showing the full-year snapshot.':'');
+          SELECTED_POINT_KEY=null;searchBox.value='';flagFilter.value='all';
+          populateControls();enableControls();periodMode.disabled=false;renderChart();
+          setStatus('<strong>Validated '+(candidate==='ytd'?'January–September':'full-year')+' data snapshot.</strong> Retrieved '+escapeText(snapshot.generatedAt.slice(0,10))+'. '+YEARS.map(y=>y+': '+snapshot.matchedByYear[y]+'/'+CITY_TOTALS[y]+' matched').join(' · ')+'. Unmatched incidents remain in citywide totals.'+(typeof Chart==='undefined'?' Chart library unavailable; the findings table remains usable.':''),'ok');
+          return;
+        }catch(error){console.warn('Snapshot unavailable:',candidate,error);}
+      }
+    }
+    ACTIVE_PERIOD='annual';periodMode.value='annual';periodNote.textContent='Full calendar year comparison. 2026 year-to-date requires the validated saved snapshot.';
+    setStatus('<strong>Loading NTA boundary layer.</strong> Pulling the WGS84 NTA boundary GeoJSON. Demographic overlays are temporarily withheld pending source verification.');
+    const geo=await loadBoundaries();
     const demoMap=parseDemographics();
     const ntas=(geo.features||[]).map(f=>{const p=f.properties||{};const code=getProp(p,['nta2020','NTA2020','ntacode','NTACode','NTAcode','nta_code'])||'';const name=getProp(p,['ntaname','NTAName','nta_name','name'])||code;const boro=getProp(p,['boroname','BoroName','boro_name','boro'])||'';const centroid=centroidOf(f);return {feature:f,bbox:bboxOf(f),code,name,boro,centroid,demo:matchDemo(p,demoMap),counts:{}}});
-    setStatus('<strong>Loading shooting incidents.</strong> Pulling 2016–present NYPD shooting records and assigning each record to a WGS84 NTA polygon using a pure JavaScript spatial join. Demographics are attached by NTA code from the embedded profile.');
-    const shootingsRaw=await fetchJson(SHOOTINGS_URL);
-    const shootings=shootingsRaw.map(s=>({...s,dateInfo:incidentDateInfo(s.occur_date)})).filter(s=>s.dateInfo&&s.dateInfo.year>=2016&&s.dateInfo.year<=CURRENT_YEAR);
-    let assigned=0, skipped=0;
+    const shootings=[];
+    const years=Array.from({length:LAST_YEAR-FIRST_YEAR+1},(_,i)=>FIRST_YEAR+i);
+    const totals={}; const globalKeys=new Set();
+    for(let i=0;i<years.length;i+=2){
+      const batch=years.slice(i,i+2);
+      setStatus('<strong>Loading shooting incidents.</strong> Checking complete source records for '+batch.join(' and ')+'.');
+      const results=await Promise.all(batch.map(fetchShootingYear));
+      for(let j=0;j<batch.length;j++){
+        const year=batch[j], rows=results[j];
+        totals[year]=rows.length;
+        for(const row of rows){
+          const key=String(row.incident_key);
+          if(globalKeys.has(key)) throw new Error('Incident key appears in more than one year');
+          globalKeys.add(key);shootings.push({...row,dateInfo:{year}});
+        }
+      }
+    }
+    setStatus('<strong>Assigning incidents to neighborhoods.</strong> Checking spatial matches for '+shootings.length.toLocaleString()+' verified source records.');
+    let assigned=0, skipped=0; const matchedByYear={};
     for(const s of shootings){
       const lat=num(s.latitude), lon=num(s.longitude), year=s.dateInfo.year; if(!lat||!lon||!year){skipped++;continue}
       const pt=[lon,lat];
@@ -496,29 +593,31 @@ async function loadData(){
       if(!found){for(const n of ntas.filter(n=>inBBox(pt,n.bbox))){if(pointInFeature(pt,n.feature)){found=n;break}}}
       // Last-resort fallback in case a source returns latitude/longitude reversed.
       if(!found){for(const n of ntas.filter(n=>inBBox(ptReversed,n.bbox))){if(pointInFeature(ptReversed,n.feature)){found=n;break}}}
-      if(found){found.counts[year]=(found.counts[year]||0)+1;assigned++} else skipped++;
+      if(found){found.counts[year]=(found.counts[year]||0)+1;matchedByYear[year]=(matchedByYear[year]||0)+1;assigned++} else skipped++;
     }
-    YEARS=uniqueSorted([...shootings.map(s=>s.dateInfo.year).filter(y=>y>=2016&&y<=CURRENT_YEAR), CURRENT_YEAR]).map(Number);
+    for(const year of years){
+      if(!matchedByYear[year]) throw new Error('No incidents spatially matched for '+year);
+    }
+    YEARS=years; CITY_TOTALS=totals;
     NTA_POINTS=ntas.filter(n=>YEARS.some(y=>(n.counts[y]||0)>0)).map(n=>({name:n.name,boro:n.boro,code:n.code,centroid:n.centroid,demo:n.demo,counts:n.counts}));
+    if(!NTA_POINTS.length) throw new Error('No neighborhoods have matched incident records');
     populateControls(); enableControls(); renderChart();
     const demoMatches=NTA_POINTS.filter(n=>n.demo).length;
-    if(assigned===0){
-      setStatus(`<strong>Loaded, but no incidents joined to NTAs.</strong> The shooting records loaded, but no points landed inside the NTA polygons. This usually means the browser blocked one live URL or the live shooting URL returned records without usable latitude/longitude. This version uses encoded Socrata URLs and a pure JavaScript point-in-polygon test.`,'error');
-    } else {
-      setStatus(`<strong>Loaded.</strong> Assigned ${assigned.toLocaleString()} shooting records to ${NTA_POINTS.length.toLocaleString()} NTAs. Embedded demographic matches loaded for ${demoMatches.toLocaleString()} plotted NTAs. ${skipped?`${skipped.toLocaleString()} records were skipped or outside NTA boundaries.`:''}`,'ok');
-    }
+    setStatus('<strong>Loaded.</strong> '+assigned.toLocaleString()+' of '+shootings.length.toLocaleString()+' source incidents matched '+NTA_POINTS.length.toLocaleString()+' NTAs. '+skipped.toLocaleString()+' unmatched records remain in citywide totals. Embedded demographic profiles matched '+demoMatches.toLocaleString()+' plotted NTAs. '+years.map(y=>y+': '+matchedByYear[y]+'/'+totals[y]).join(' · ')+(typeof Chart==='undefined'?' Chart library unavailable; the findings table remains usable.':''),'ok');
   }catch(err){
-    console.error(err);
-    setStatus(`<strong>Could not load live URL data.</strong> ${err.message}. Open this file in a browser with internet access and allow the NYC Open Data URLs/CDN scripts to load.`,'error');
-  }
+    YEARS=[];NTA_POINTS=[];CITY_TOTALS={};
+    [searchBox,baselineYear,comparisonYear,boroFilter,flagFilter,resetBtn].forEach(e=>e.disabled=true);
+    setStatus('<strong>Data could not be loaded or validated.</strong> '+escapeText(err.message)+'. No incomplete results are displayed. Use Retry data loading to try again.','error');
+    retryDataBtn.hidden=false;
+  }finally{DATA_LOADING=false;}
 }
 function populateControls(){
   baselineYear.innerHTML=YEARS.map(y=>`<option value="${y}">${y}</option>`).join(''); comparisonYear.innerHTML=YEARS.map(y=>`<option value="${y}">${y}</option>`).join('');
-  const latest=YEARS[YEARS.length-1], previous=YEARS.includes(latest-1)?latest-1:YEARS[0];
+  const latest=YEARS[YEARS.length-1], preferred=ACTIVE_PERIOD==='ytd'?2025:DEFAULT_BASELINE, previous=YEARS.includes(preferred)?preferred:YEARS[0];
   baselineYear.value=previous; comparisonYear.value=latest;
   boroFilter.innerHTML='<option value="all">All boroughs</option>'+uniqueSorted(NTA_POINTS.map(d=>d.boro)).map(b=>`<option value="${b}">${b}</option>`).join('');
 }
-function enableControls(){[searchBox,baselineYear,comparisonYear,boroFilter,flagFilter,resetBtn].forEach(e=>e.disabled=false)}
+function enableControls(){[searchBox,baselineYear,comparisonYear,boroFilter,flagFilter,resetBtn,periodMode].forEach(e=>e.disabled=false)}
 function classify(base,comp,shareShift){
   const abs=comp-base;
   if(abs<0 && shareShift<=0) return 'IMPROVED';
@@ -616,7 +715,7 @@ async function ensureRaceForYear(year){
   if(RACE_LOAD_STATE[acsYear] === 'loaded') return;
   RACE_LOAD_STATE[acsYear] = 'loaded';
 }
-function raceFor(d, year){
+function legacyRaceFor(d, year){
   const acsYear = selectedAcsRaceYear(year);
   const live = RACE_BY_YEAR[acsYear]?.[d.code];
   if(live) return live;
@@ -624,18 +723,20 @@ function raceFor(d, year){
   if(d.demo) return {...d.demo, source:'Embedded NTA race/ethnicity demographic profile'};
   return null;
 }
+function raceFor(d,year){return null; /* Await documented source and reference year. */}
+function employmentFor(d,year){return null; /* Await verified geography and source. */}
 function currentRows(){
-  const by=Number(baselineYear.value), cy=Number(comparisonYear.value); const cityBase=NTA_POINTS.reduce((s,d)=>s+(d.counts[by]||0),0); const cityComp=NTA_POINTS.reduce((s,d)=>s+(d.counts[cy]||0),0);
-  return NTA_POINTS.map(d=>{const base=d.counts[by]||0, comp=d.counts[cy]||0; const baseShare=cityBase?pct(base,cityBase):0, compShare=cityComp?pct(comp,cityComp):0; const shareShift=Number(((compShare||0)-(baseShare||0)).toFixed(2)); const flag=classify(base,comp,shareShift); const employment=employmentFor(d,cy); const race=raceFor(d,cy); return {...d,base,comp,abs:comp-base,pctChange:base?Math.round(((comp-base)/base)*1000)/10:null,baseShare,compShare,shareShift,flag,by,cy,employment,race}}).filter(d=>d.base>0||d.comp>0)
+  const by=Number(baselineYear.value), cy=Number(comparisonYear.value); const cityBase=CITY_TOTALS[by]||0; const cityComp=CITY_TOTALS[cy]||0;
+  return NTA_POINTS.map(d=>{const base=d.counts[by]||0, comp=d.counts[cy]||0; const baseShare=cityBase?100*base/cityBase:0, compShare=cityComp?100*comp/cityComp:0; const shareShift=compShare-baseShare; const flag=classify(base,comp,shareShift); const employment=employmentFor(d,cy); const race=raceFor(d,cy); return {...d,base,comp,abs:comp-base,pctChange:base?Math.round(((comp-base)/base)*1000)/10:null,baseShare,compShare,shareShift,flag,by,cy,employment,race}}).filter(d=>d.base>0||d.comp>0)
 }
 function getFilteredData(){const term=norm(searchBox.value); const b=boroFilter.value, f=flagFilter.value; return currentRows().filter(d=>(!term||norm(d.name).includes(term))&&(b==='all'||d.boro===b)&&(f==='all'||d.flag===f))}
 function buildDatasets(data){const grouped={IMPROVED:[],REDISTRIBUTION:[],WORSENED:[],CHECK:[]}; data.forEach(d=>grouped[d.flag].push({x:d.base,y:d.comp,...d})); return Object.entries(grouped).map(([flag,pts])=>({label:LABELS[flag],data:pts,backgroundColor:COLORS[flag]+'C9',borderColor:'#ffffff',borderWidth:1.25,pointRadius:pts.length>115?4.8:6.2,pointHoverRadius:9,pointHitRadius:11}))}
 function renderStats(data){const counts=data.reduce((a,d)=>(a[d.flag]=(a[d.flag]||0)+1,a),{IMPROVED:0,REDISTRIBUTION:0,WORSENED:0,CHECK:0}); const totalBase=data.reduce((s,d)=>s+d.base,0), totalComp=data.reduce((s,d)=>s+d.comp,0); const change=totalBase?Math.round(((totalComp-totalBase)/totalBase)*100):0; const cards=[['NTAs shown',data.length,'#1F4E79'],['Baseline total',totalBase.toLocaleString(),'#1F4E79'],['Comparison total',totalComp.toLocaleString(),'#1F4E79'],['Fewer shootings',counts.IMPROVED||0,COLORS.IMPROVED],['Filtered change',`${change>0?'+':''}${change}%`,change<=0?COLORS.IMPROVED:COLORS.WORSENED]]; statsBox.innerHTML=cards.map(c=>`<div class="stat-card"><div class="stat-number" style="color:${c[2]}">${c[1]}</div><div class="stat-label">${c[0]}</div></div>`).join('')}
 function renderTopTable(data){if(!topTableWrap)return; const mode=topTableMetric?.value||'highestComp'; let rows=[...data]; if(mode==='largestIncrease') rows.sort((a,b)=>b.abs-a.abs); else if(mode==='largestDecrease') rows.sort((a,b)=>a.abs-b.abs); else if(mode==='shareShift') rows.sort((a,b)=>b.shareShift-a.shareShift); else rows.sort((a,b)=>b.comp-a.comp); rows=rows.slice(0,10); if(!rows.length){topTableWrap.innerHTML='<div class="small-note">No neighborhoods match the current filters.</div>';return;} topTableWrap.innerHTML=`<table class="top-table"><thead><tr><th>#</th><th>NTA</th><th>Borough</th><th>Category</th><th>${baselineYear.value}</th><th>${comparisonYear.value}</th><th>Change</th><th>Share shift</th></tr></thead><tbody>${rows.map((d,i)=>`<tr><td class="rank">${i+1}</td><td><strong>${d.name}</strong><br><span style="color:#758195;font-size:11px">${d.code||'NTA'}</span></td><td>${d.boro}</td><td><span class="badge" style="color:${COLORS[d.flag]}">${LABELS[d.flag]}</span></td><td>${d.base}</td><td>${d.comp}</td><td><strong>${d.abs>0?'+':''}${d.abs}</strong></td><td>${d.shareShift>0?'+':''}${d.shareShift.toFixed(2)} pts</td></tr>`).join('')}</tbody></table>`;}
 function renderPolicyTakeaway(data){if(!policyTakeaway)return; const by=baselineYear.value, cy=comparisonYear.value; if(!data.length){policyTakeaway.innerHTML='<strong>Policy takeaway:</strong> No neighborhoods match the selected filters.';return;} const totalBase=data.reduce((s,d)=>s+d.base,0), totalComp=data.reduce((s,d)=>s+d.comp,0); const delta=totalComp-totalBase; const improved=data.filter(d=>d.flag==='IMPROVED').length, worsened=data.filter(d=>d.flag==='WORSENED').length, redistribution=data.filter(d=>d.flag==='REDISTRIBUTION').length; const topComp=[...data].sort((a,b)=>b.comp-a.comp).slice(0,3).map(d=>d.name).join(', '); const dir=delta<0?'declined':delta>0?'increased':'remained flat'; policyTakeaway.innerHTML=`<strong>Policy takeaway:</strong> Among the currently filtered NTAs, shootings ${dir} from ${totalBase.toLocaleString()} in ${by} to ${totalComp.toLocaleString()} in ${cy} (${delta>0?'+':''}${delta.toLocaleString()}). ${improved} NTAs had fewer shootings, ${worsened} had more shootings, and ${redistribution} had lower counts but a higher citywide share. Highest comparison-year counts appear in ${topComp||'the selected neighborhoods'}.`; }
-const diagonalPlugin={id:'diagonalPlugin',afterDatasetsDraw(chart,args,opts){const{ctx,scales}=chart,x=scales.x,y=scales.y,max=opts.maxValue||60;ctx.save();ctx.beginPath();ctx.moveTo(x.getPixelForValue(0),y.getPixelForValue(0));ctx.lineTo(x.getPixelForValue(max),y.getPixelForValue(max));ctx.strokeStyle='rgba(18,22,79,.35)';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.stroke();ctx.setLineDash([]);ctx.font='12px Arial';ctx.fillStyle='rgba(18,22,79,.70)';ctx.fillText('No change line',x.getPixelForValue(max*.55),y.getPixelForValue(max*.55)-10);ctx.fillStyle='rgba(63,95,56,.72)';ctx.fillText('Below line = fewer shootings',x.getPixelForValue(max*.50),y.getPixelForValue(max*.10));ctx.fillStyle='rgba(196,65,45,.72)';ctx.fillText('Above line = more shootings',x.getPixelForValue(max*.05),y.getPixelForValue(max*.66));ctx.restore()}}; Chart.register(diagonalPlugin);
+const diagonalPlugin={id:'diagonalPlugin',afterDatasetsDraw(chart,args,opts){const{ctx,scales}=chart,x=scales.x,y=scales.y,max=opts.maxValue||60;ctx.save();ctx.beginPath();ctx.moveTo(x.getPixelForValue(0),y.getPixelForValue(0));ctx.lineTo(x.getPixelForValue(max),y.getPixelForValue(max));ctx.strokeStyle='rgba(18,22,79,.35)';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.stroke();ctx.setLineDash([]);ctx.font='12px Arial';ctx.fillStyle='rgba(18,22,79,.70)';ctx.fillText('No change line',x.getPixelForValue(max*.55),y.getPixelForValue(max*.55)-10);ctx.fillStyle='rgba(63,95,56,.72)';ctx.fillText('Below line = fewer shootings',x.getPixelForValue(max*.50),y.getPixelForValue(max*.10));ctx.fillStyle='rgba(196,65,45,.72)';ctx.fillText('Above line = more shootings',x.getPixelForValue(max*.05),y.getPixelForValue(max*.66));ctx.restore()}}; if(typeof Chart!=='undefined')Chart.register(diagonalPlugin);
 function demoBars(demo){
-  if(!demo) return '<div class="small-note">No race/ethnicity match found for this NTA code/name.</div>';
+  if(!demo) return '<div class="small-note">Race/ethnicity data withheld pending source-year and geographic coverage verification.</div>';
   if(demo.loading) return `<div class="small-note">${demo.source}. Select the point again after the load completes.</div>`;
   const rows=[['Hispanic/Latino','hispanic'],['White, not Hispanic','white'],['Black, not Hispanic','black'],['Asian, not Hispanic','asian'],['Other / multiracial, not Hispanic','other']].filter(([l,k])=>demo[k]!=null);
   if(!rows.length) return '<div class="small-note">Race/ethnicity record loaded, but expected ACS fields were not detected.</div>';
@@ -644,19 +745,19 @@ function demoBars(demo){
   const source = demo.source ? `<div class="small-note">${demo.source}</div>` : '';
   return bars + base + source;
 }
-function employmentFor(d,year){
+function legacyEmploymentFor(d,year){
   const yr=EMPLOYMENT_BY_YEAR[year]?year:2024;
   const b=String(d.boro||'').replace(/^The /,'');
   const vals=EMPLOYMENT_BY_YEAR[yr]?.[b]||null;
   if(!vals) return null;
   const pop=Number(d.demo?.total||0);
-  const base=pop?Math.round(pop*0.80):null;
-  return {year:yr,source:yr===Number(year)?`ACS ${yr} 5-year borough employment profile matched to the selected comparison year`:`ACS ${yr} 5-year borough employment profile used because ACS ${year} is not available`, labor:vals[0], employed:vals[1], unemployed:vals[2], notLabor:vals[3], base};
+  const base=null;
+  return {year:yr,source:yr===Number(year)?`Embedded borough employment context for ${yr} (source not independently verified)`:`Embedded borough employment context for ${yr}; selected year ${year} not available (source not independently verified)`, labor:vals[0], employed:vals[1], unemployed:vals[2], notLabor:vals[3], base};
 }
 function employmentBars(emp){
-  if(!emp) return '<div class="small-note">No employment demographic match found for this NTA borough.</div>';
+  if(!emp) return '<div class="small-note">Employment data withheld pending source and geography verification.</div>';
   const rows=[['Labor force participation','labor'],['Employed','employed'],['Unemployed','unemployed'],['Not in labor force','notLabor']];
-  return rows.map(([label,k])=>{const v=Math.max(0,Math.min(100,Number(emp[k])||0));return `<div class="bar-row"><div class="bar-label">${label}</div><div class="bar-shell"><div class="bar-fill" style="width:${v}%;background:${EMP_COLORS[k]}"></div></div><div class="bar-value">${v.toFixed(1)}%</div></div>`}).join('')+`<div class="small-note">${emp.source}. Values update when the comparison year changes.${emp.base?` Estimated 16+ base for this NTA: ${emp.base.toLocaleString()}.`:''}</div>`;
+  return rows.map(([label,k])=>{const v=Math.max(0,Math.min(100,Number(emp[k])||0));return `<div class="bar-row"><div class="bar-label">${label}</div><div class="bar-shell"><div class="bar-fill" style="width:${v}%;background:${EMP_COLORS[k]}"></div></div><div class="bar-value">${v.toFixed(1)}%</div></div>`}).join('')+`<div class="small-note">${emp.source}. Embedded values are not neighborhood estimates.${emp.base?` Estimated 16+ base for this NTA: ${emp.base.toLocaleString()}.`:''}</div>`;
 }
 function pointKey(p){return `${p.code||p.name}|${p.boro}`}
 function renderPointDetail(p){
@@ -666,17 +767,19 @@ function renderPointDetail(p){
   const shareLabel=`${p.shareShift>0?'+':''}${p.shareShift.toFixed(2)} pts`;
   const raceLabel=p.race?.acsYear?`${p.race.acsYear} ACS`:'NTA profile';
   pointDetail.classList.add('active');
-  pointDetail.innerHTML=`<div class="detail-head"><div><div class="detail-title">${p.name}</div><div class="detail-boro">${p.boro} • ${p.code||'NTA'}</div></div><div class="detail-flag" style="color:${COLORS[p.flag]}">${LABELS[p.flag]}</div></div><div class="detail-grid"><div class="detail-metric"><strong>${p.base}</strong><span>${p.by} baseline</span></div><div class="detail-metric"><strong>${p.comp}</strong><span>${p.cy} comparison</span></div><div class="detail-metric"><strong style="color:${p.abs<=0?COLORS.IMPROVED:COLORS.WORSENED}">${absLabel}</strong><span>Absolute change</span></div><div class="detail-metric"><strong>${pctLabel}</strong><span>Percent change</span></div></div><div class="detail-metric" style="margin-bottom:16px"><strong>${shareLabel}</strong><span>Citywide share shift</span></div><div class="detail-sections"><section><div class="demo-title">Race/ethnicity demographics (${raceLabel})</div>${demoBars(p.race)}</section><section><div class="demo-title">Employment demographics (${p.employment?.year||p.cy})</div>${employmentBars(p.employment)}</section></div><div class="small-note">Race/ethnicity and employment describe the neighborhood population context, not victims or offenders.</div>`;
+  pointDetail.innerHTML=`<div class="detail-head"><div><div class="detail-title">${p.name}</div><div class="detail-boro">${p.boro} • ${p.code||'NTA'}</div></div><div class="detail-flag" style="color:${COLORS[p.flag]}">${LABELS[p.flag]}</div></div><div class="detail-grid"><div class="detail-metric"><strong>${p.base}</strong><span>${p.by} baseline</span></div><div class="detail-metric"><strong>${p.comp}</strong><span>${p.cy} comparison</span></div><div class="detail-metric"><strong style="color:${p.abs<=0?COLORS.IMPROVED:COLORS.WORSENED}">${absLabel}</strong><span>Absolute change</span></div><div class="detail-metric"><strong>${pctLabel}</strong><span>Percent change</span></div></div><div class="detail-metric" style="margin-bottom:16px"><strong>${shareLabel}</strong><span>Citywide share shift</span></div><div class="detail-sections"><section><div class="demo-title">Race/ethnicity demographics (${raceLabel})</div>${demoBars(p.race)}</section><section><div class="demo-title">Borough employment context (${p.employment?.year||p.cy})</div>${employmentBars(p.employment)}</section></div><div class="small-note">Race/ethnicity describes neighborhood population context, not victims or offenders. Employment figures are embedded borough-level context, not measured neighborhood-level employment; their source-year provenance requires verification.</div>`;
 }
 function handlePointClick(event,elements){if(!elements.length)return; const active=elements[0]; const p=chart.data.datasets[active.datasetIndex].data[active.index]; SELECTED_POINT_KEY=pointKey(p); renderPointDetail(p); pointDetail.scrollIntoView({behavior:'smooth',block:'nearest'});}
-function renderChart(){const data=getFilteredData(); renderStats(data); renderTopTable(data); renderPolicyTakeaway(data); const selected=data.find(d=>SELECTED_POINT_KEY&&pointKey(d)===SELECTED_POINT_KEY); renderPointDetail(selected||null); const maxObserved=data.length?Math.max(...data.map(d=>Math.max(d.base,d.comp))):10; const axisMax=Math.max(10,Math.ceil(maxObserved*1.18)); if(chart)chart.destroy(); chart=new Chart(chartCanvas,{type:'scatter',data:{datasets:buildDatasets(data)},options:{responsive:true,maintainAspectRatio:false,animation:{duration:350},layout:{padding:18},interaction:{mode:'nearest',intersect:true},plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:12,usePointStyle:true,padding:18}},tooltip:{enabled:true,mode:'nearest',intersect:true,displayColors:false,backgroundColor:'#12164f',titleFont:{family:'Georgia',size:14,weight:'bold'},padding:8,callbacks:{title:(items)=>items[0]?.raw?.name||'',label:()=>''}},diagonalPlugin:{maxValue:axisMax}},scales:{x:{min:-1,max:axisMax,title:{display:true,text:`${baselineYear.value} shooting count`,font:{size:14,weight:'bold'}},ticks:{precision:0},grid:{color:'rgba(15,47,74,.055)'}},y:{min:-1,max:axisMax,title:{display:true,text:`${comparisonYear.value} shooting count`,font:{size:14,weight:'bold'}},ticks:{precision:0},grid:{color:'rgba(15,47,74,.055)'}}},onHover:(event,elements)=>{chartCanvas.style.cursor=elements.length?'pointer':'default'},onClick:handlePointClick}})}
-function resetFilters(){searchBox.value=''; boroFilter.value='all'; flagFilter.value='all'; SELECTED_POINT_KEY=null; const latest=YEARS[YEARS.length-1], previous=YEARS.includes(latest-1)?latest-1:YEARS[0]; baselineYear.value=previous; comparisonYear.value=latest; renderChart()}
+function renderChart(){if(!YEARS.length)return; const data=getFilteredData(); renderStats(data); renderTopTable(data); renderPolicyTakeaway(data); const selected=data.find(d=>SELECTED_POINT_KEY&&pointKey(d)===SELECTED_POINT_KEY); renderPointDetail(selected||null); if(typeof Chart==='undefined'){chartCanvas.hidden=true; return;} const maxObserved=data.length?Math.max(...data.map(d=>Math.max(d.base,d.comp))):10; const axisMax=Math.max(10,Math.ceil(maxObserved*1.18)); if(chart)chart.destroy(); chart=new Chart(chartCanvas,{type:'scatter',data:{datasets:buildDatasets(data)},options:{responsive:true,maintainAspectRatio:false,animation:{duration:350},layout:{padding:18},interaction:{mode:'nearest',intersect:true},plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:12,usePointStyle:true,padding:18}},tooltip:{enabled:true,mode:'nearest',intersect:true,displayColors:false,backgroundColor:'#12164f',titleFont:{family:'Georgia',size:14,weight:'bold'},padding:8,callbacks:{title:(items)=>items[0]?.raw?.name||'',label:()=>''}},diagonalPlugin:{maxValue:axisMax}},scales:{x:{min:-1,max:axisMax,title:{display:true,text:`${baselineYear.value} ${ACTIVE_PERIOD==='ytd'?'Jan–Sep ':''}shooting count`,font:{size:14,weight:'bold'}},ticks:{precision:0},grid:{color:'rgba(15,47,74,.055)'}},y:{min:-1,max:axisMax,title:{display:true,text:`${comparisonYear.value} ${ACTIVE_PERIOD==='ytd'?'Jan–Sep ':''}shooting count`,font:{size:14,weight:'bold'}},ticks:{precision:0},grid:{color:'rgba(15,47,74,.055)'}}},onHover:(event,elements)=>{chartCanvas.style.cursor=elements.length?'pointer':'default'},onClick:handlePointClick}})}
+function resetFilters(){searchBox.value=''; boroFilter.value='all'; flagFilter.value='all'; SELECTED_POINT_KEY=null; const latest=YEARS[YEARS.length-1], preferred=ACTIVE_PERIOD==='ytd'?2025:DEFAULT_BASELINE, previous=YEARS.includes(preferred)?preferred:YEARS[0]; baselineYear.value=previous; comparisonYear.value=latest; renderChart()}
 [searchBox,baselineYear,boroFilter,flagFilter].forEach(el=>el.addEventListener('input',renderChart));
 [baselineYear,boroFilter,flagFilter].forEach(el=>el.addEventListener('change',renderChart));
 comparisonYear.addEventListener('input',()=>{renderChart(); ensureRaceForYear(Number(comparisonYear.value));});
 comparisonYear.addEventListener('change',()=>{renderChart(); ensureRaceForYear(Number(comparisonYear.value));});
 resetBtn.addEventListener('click',()=>{resetFilters(); ensureRaceForYear(Number(comparisonYear.value));});topTableMetric.addEventListener('change',()=>{renderTopTable(getFilteredData());});
-loadData().then(()=>ensureRaceForYear(Number(comparisonYear.value)));
+periodMode.addEventListener('change',()=>loadData({period:periodMode.value}));
+retryDataBtn.addEventListener('click',()=>loadData({period:periodMode.value}));
+loadData();
 </script>
 </body>
 </html>

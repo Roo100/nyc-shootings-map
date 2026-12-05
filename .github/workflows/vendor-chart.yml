@@ -1,0 +1,32 @@
+name: Vendor chart library
+on:
+  push:
+    branches: [repair-dashboard-data-loading-2026-12-05]
+    paths:
+      - '.github/workflows/vendor-chart.yml'
+permissions:
+  contents: write
+jobs:
+  vendor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: repair-dashboard-data-loading-2026-12-05
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save chart.js@4.4.1
+          mkdir -p vendor
+          cp node_modules/chart.js/dist/chart.umd.js vendor/chart.umd.js
+          cp node_modules/chart.js/LICENSE.md vendor/chart-LICENSE.md
+          node -e "const c=require('./vendor/chart.umd.js');if(c.version!=='4.4.1')process.exit(1);console.log(c.version)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor/chart.umd.js vendor/chart-LICENSE.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Vendor verified Chart.js 4.4.1 with license"
+            git push origin HEAD:repair-dashboard-data-loading-2026-12-05
+          fi
