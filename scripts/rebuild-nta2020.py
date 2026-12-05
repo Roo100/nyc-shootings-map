@@ -35,7 +35,9 @@ for record in records:
         if -74.5<lon<-73.5 and 40.3<lat<41.1:
             coordinate_ranges[y]['valid NYC lon/lat']+=1
             if len(samples[y])<100:samples[y].append(Point(lon,lat))
-        elif -74.5<lat<-73.5 and 40.3<lon<41.1:coordinate_ranges[y]['reversed']+=1
+        elif -74.5<lat<-73.5 and 40.3<lon<41.1:
+            coordinate_ranges[y]['reversed']+=1
+            if len(samples[y])<100:samples[y].append(Point(lat,lon))
         else:coordinate_ranges[y]['outside NYC range']+=1
     except (ValueError,TypeError):coordinate_ranges[y]['missing']+=1
 print('Coordinate range checks:',dict(coordinate_ranges),flush=True)
@@ -81,6 +83,7 @@ for row in reader:
     if not (full or part):continue
     try:lon=float(field(row,'longitude'));lat=float(field(row,'latitude'));assert math.isfinite(lon) and math.isfinite(lat)
     except (ValueError,TypeError,AssertionError):unmatched[(yr,'missing coordinates')]+=1;continue
+    if -74.5<lat<-73.5 and 40.3<lon<41.1:lon,lat=lat,lon
     point=Point(lon,lat)
     # Covers includes boundary points. If several polygons cover a point, prefer an
     # interior match, then the reported borough, then stable NTA code ordering.
@@ -99,7 +102,7 @@ assert annual[2025]==688 and ytd[2025]==553 and ytd[2026]==489, 'Published bench
 assert all(sum(annual_counts[a['code']][y] for a in areas)==am[y] for y in years)
 assert all(sum(ytd_counts[a['code']][y] for a in areas)==ym[y] for y in yyears)
 assert all(ytd_counts[a['code']][y]<=annual_counts[a['code']][y] for a in areas for y in years)
-out={'schema':1,'geography':'2020 NTA','areaCount':262,'generatedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'source':INC,'sourceSHA256':hashlib.sha256(raw).hexdigest(),'boundary':boundary_url,'boundarySHA256':hashlib.sha256(rawgeo).hexdigest(),'annual':{'years':years,'cityTotals':dict(annual),'matchedByYear':dict(am),'boroughSourceTotals':{k:dict(v) for k,v in borough.items()}},'ytd':{'years':yyears,'cutoff':'09-30','cityTotals':dict(ytd),'matchedByYear':dict(ym),'boroughSourceTotals':{k:dict(v) for k,v in borough_ytd.items()}},'areas':[{**a,'annual':{y:annual_counts[a['code']][y] for y in years},'ytd':{y:ytd_counts[a['code']][y] for y in yyears}} for a in sorted(areas,key=lambda a:a['code'])],'unmatchedDiagnostics':[{'year':y,'reason':reason,'count':n} for (y,reason),n in sorted(unmatched.items())],'boundaryTieCounts':dict(ties)}
+out={'schema':1,'geography':'2020 NTA','areaCount':262,'generatedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'source':INC,'sourceSHA256':hashlib.sha256(raw).hexdigest(),'boundary':boundary_url,'boundarySHA256':hashlib.sha256(rawgeo).hexdigest(),'annual':{'years':years,'cityTotals':dict(annual),'matchedByYear':dict(am),'boroughSourceTotals':{k:dict(v) for k,v in borough.items()}},'ytd':{'years':yyears,'cutoff':'09-30','cityTotals':dict(ytd),'matchedByYear':dict(ym),'boroughSourceTotals':{k:dict(v) for k,v in borough_ytd.items()}},'areas':[{**a,'annual':{y:annual_counts[a['code']][y] for y in years},'ytd':{y:ytd_counts[a['code']][y] for y in yyears}} for a in sorted(areas,key=lambda a:a['code'])],'unmatchedDiagnostics':[{'year':y,'reason':reason,'count':n} for (y,reason),n in sorted(unmatched.items())],'boundaryTieCounts':dict(ties),'coordinateRangeDiagnostics':{y:dict(v) for y,v in coordinate_ranges.items()},'coordinateCorrection':'Swap latitude and longitude only when the original order is outside NYC and the swapped order lies inside NYC bounds; retain other coordinates as supplied.'}
 path=pathlib.Path('data/nta2020-research.json');path.parent.mkdir(exist_ok=True);path.write_text(json.dumps(out,ensure_ascii=False,separators=(',',':'))+'\n')
 print('Full-year source and matched:',dict(annual),dict(am))
 print('Jan–Sep source and matched:',dict(ytd),dict(ym))
