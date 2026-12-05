@@ -337,7 +337,7 @@
     <div class="caution-note"><strong>Interpretive caution:</strong> demographic overlays describe neighborhood population context, not the race or ethnicity of shooting victims or offenders.</div>
   </header>
   <section class="panel">
-    <div id="statusBox" class="status" role="status" aria-live="polite"><strong>Loading live data.</strong> Fetching 2016–2025 shooting incidents and 2010 NTA boundaries.</div><button id="retryDataBtn" type="button" hidden>Retry data loading</button>
+    <div id="statusBox" class="status" role="status" aria-live="polite"><strong>Loading live data.</strong> Checking the saved annual data snapshot, then fetching official records if needed.</div><button id="retryDataBtn" type="button" hidden>Retry data loading</button>
     <div class="read-box"><strong>How to read the chart:</strong> the diagonal line marks no change. Points below the line had fewer shootings in the comparison year than the baseline year. Points above the line had more shootings. Points far from the line show larger changes. Use the dropdowns to compare years and filter by borough or category, hover to identify a neighborhood, then click a point to see its summary below the chart.</div>
     <div class="read-box"><strong>How "Lower Count, Larger Share" is calculated:</strong> this category appears when a neighborhood's shooting count goes down, but its share of all citywide shootings goes up. The dashboard calculates share as <strong>neighborhood shootings / all citywide shooting incidents in the source dataset</strong> for each selected year, then compares those percentages. Incidents without a usable neighborhood match remain in the citywide denominator. This can happen when shootings fall in that neighborhood, but fall even faster across the city overall. In plain terms, the neighborhood improved in raw count, but shootings became more concentrated there relative to the rest of New York City.</div>
     <div class="default-note"><strong>Comparison period:</strong> The default comparison is 2021 versus 2025. Select any two complete calendar years from 2016–2025. Incomplete 2026 data are excluded.</div>
@@ -515,11 +515,38 @@ function matchDemo(featureProps,demoMap){
   const boro=getProp(featureProps,['boroname','BoroName','boro_name','boro'])||'';
   return demoMap.get(nta2020)||demoMap.get(norm(`${boro} ${name}`))||demoMap.get(norm(name))||null;
 }
-async function loadData(){
+function validateSnapshot(snapshot){
+  const years=Array.from({length:LAST_YEAR-FIRST_YEAR+1},(_,i)=>FIRST_YEAR+i);
+  if(snapshot?.schema!==1||snapshot.source!==URLS.shootingsBase||snapshot.boundary!==URLS.ntaGeo||!Number.isFinite(Date.parse(snapshot.generatedAt))||JSON.stringify(snapshot.years)!==JSON.stringify(years)||!Array.isArray(snapshot.points)||!snapshot.points.length)throw Error('Invalid snapshot structure or provenance');
+  const codes=new Set();
+  for(const p of snapshot.points){
+    if(typeof p.code!=='string'||!p.code||codes.has(p.code)||typeof p.name!=='string'||!p.name||!['Bronx','Brooklyn','Manhattan','Queens','Staten Island'].includes(p.boro)||!p.counts||typeof p.counts!=='object')throw Error('Invalid neighborhood snapshot row');
+    codes.add(p.code);
+    for(const [year,n] of Object.entries(p.counts))if(!years.includes(Number(year))||!Number.isInteger(n)||n<0)throw Error('Invalid neighborhood count');
+  }
+  for(const year of years){
+    const total=snapshot.cityTotals?.[year], matched=snapshot.matchedByYear?.[year];
+    const sum=snapshot.points.reduce((n,p)=>n+(p.counts[year]||0),0);
+    if(!Number.isInteger(total)||total<=0||!Number.isInteger(matched)||matched<=0||matched>total||sum!==matched)throw Error('Annual reconciliation failed for '+year);
+  }
+  return snapshot;
+}
+async function loadData({forceLive=false}={}){
   if(DATA_LOADING)return;
   DATA_LOADING=true; retryDataBtn.hidden=true;
   [searchBox,baselineYear,comparisonYear,boroFilter,flagFilter,resetBtn].forEach(e=>e.disabled=true);
   try{
+    if(!forceLive){
+      try{
+        const response=await fetch('data/shooting-summary.json',{cache:'no-cache',signal:AbortSignal.timeout(10000)});
+        if(!response.ok)throw Error('Snapshot HTTP '+response.status);
+        const snapshot=validateSnapshot(await response.json());
+        YEARS=snapshot.years;CITY_TOTALS=snapshot.cityTotals;NTA_POINTS=snapshot.points;
+        populateControls();enableControls();renderChart();
+        setStatus('<strong>Validated data snapshot.</strong> Retrieved '+escapeText(snapshot.generatedAt.slice(0,10))+'. '+YEARS.map(y=>y+': '+snapshot.matchedByYear[y]+'/'+CITY_TOTALS[y]+' matched').join(' · ')+'. Unmatched incidents remain in citywide totals.'+(typeof Chart==='undefined'?' Chart library unavailable; the findings table remains usable.':''),'ok');
+        return;
+      }catch(error){console.warn('Snapshot unavailable; attempting live data.',error);}
+    }
     setStatus('<strong>Loading NTA boundary layer.</strong> Pulling the WGS84 NTA boundary GeoJSON. Neighborhood race/ethnicity context uses the embedded NTA demographic profile, avoiding the Census API browser fetch that can be blocked by CORS.');
     const geo=await loadBoundaries();
     const demoMap=parseDemographics();
@@ -738,7 +765,7 @@ function resetFilters(){searchBox.value=''; boroFilter.value='all'; flagFilter.v
 comparisonYear.addEventListener('input',()=>{renderChart(); ensureRaceForYear(Number(comparisonYear.value));});
 comparisonYear.addEventListener('change',()=>{renderChart(); ensureRaceForYear(Number(comparisonYear.value));});
 resetBtn.addEventListener('click',()=>{resetFilters(); ensureRaceForYear(Number(comparisonYear.value));});topTableMetric.addEventListener('change',()=>{renderTopTable(getFilteredData());});
-retryDataBtn.addEventListener('click',()=>loadData());
+retryDataBtn.addEventListener('click',()=>loadData({forceLive:true}));
 loadData();
 </script>
 </body>
