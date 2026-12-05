@@ -1,0 +1,28 @@
+name: Build 2020 NTA spatial maps
+on:
+  push:
+    branches: [research-refresh-2020-nta-2026-12-05]
+    paths:
+      - 'scripts/build-spatial-maps.py'
+      - '.github/workflows/build-spatial-maps.yml'
+permissions:
+  contents: write
+jobs:
+  maps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research-refresh-2020-nta-2026-12-05
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install geopandas==1.1.1 shapely==2.1.2 scipy==1.16.3 matplotlib==3.10.7
+      - run: python scripts/build-spatial-maps.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add research/maps
+          git commit -m "Save 2020 NTA maps and exploratory spatial statistics"
+          git push origin HEAD:research-refresh-2020-nta-2026-12-05

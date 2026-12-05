@@ -366,14 +366,14 @@
       </div>
       <div id="topTableWrap"></div>
     </div>
-    <p class="note"><strong>Sources:</strong> NYPD Shootings (2006–Present), NYC Open Data; 2010 Neighborhood Tabulation Areas, WGS84 GeoJSON boundary file; Demographic overlays are temporarily withheld pending source and geography verification. Race/ethnicity in the selected-neighborhood summary describes <strong>neighborhood population demographics</strong>, not victim or offender race.</p>
+    <p class="note"><strong>Sources:</strong> NYPD Shootings (2006–Present), NYC Open Data; 2020 Neighborhood Tabulation Areas (262 statistical areas), NYC Department of City Planning; Demographic overlays are temporarily withheld pending source and geography verification. Race/ethnicity in the selected-neighborhood summary describes <strong>neighborhood population demographics</strong>, not victim or offender race.</p>
     <p class="limitations-note"><strong>Limitations:</strong> shooting incident counts do not measure all forms of community harm, fear, trauma, underreporting, or residents’ perceptions of safety. Counts should be interpreted alongside community conditions and local prevention capacity.</p>
   </section>
 </main>
 <script>
 const URLS = {
   shootingsBase: "https://data.cityofnewyork.us/resource/5ucz-vwe8.json",
-  ntaGeo: "https://raw.githubusercontent.com/nycehs/NYC_geography/master/NTA.geo.json"
+  ntaGeo: "https://data.cityofnewyork.us/resource/9nt8-h7nd.geojson?$limit=1000"
 };
 function socrataUrl(base, params){const u=new URL(base);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));return u.toString();}
 const FIRST_YEAR=2016, LAST_YEAR=2025, DEFAULT_BASELINE=2021, PAGE_SIZE=1000;
@@ -520,10 +520,10 @@ function validateSnapshot(snapshot,period=snapshot?.period||'annual'){
   if(!['annual','ytd'].includes(period)|| (period==='ytd'&&(snapshot?.period!=='ytd'||snapshot?.cutoff!=='09-30')) || (period==='annual'&&snapshot?.period==='ytd'))throw Error('Incorrect comparison period');
   const finalYear=period==='ytd'?2026:LAST_YEAR;
   const years=Array.from({length:finalYear-FIRST_YEAR+1},(_,i)=>FIRST_YEAR+i);
-  if(snapshot?.schema!==1||snapshot.source!==URLS.shootingsBase||snapshot.boundary!==URLS.ntaGeo||!Number.isFinite(Date.parse(snapshot.generatedAt))||JSON.stringify(snapshot.years)!==JSON.stringify(years)||!Array.isArray(snapshot.points)||!snapshot.points.length)throw Error('Invalid snapshot structure or provenance');
+  if(snapshot?.schema!==1||snapshot.source!==URLS.shootingsBase||snapshot.boundary!==URLS.ntaGeo||!Number.isFinite(Date.parse(snapshot.generatedAt))||JSON.stringify(snapshot.years)!==JSON.stringify(years)||!Array.isArray(snapshot.points)||snapshot.points.length!==262)throw Error('Invalid snapshot structure or provenance');
   const codes=new Set();
   for(const p of snapshot.points){
-    if(typeof p.code!=='string'||!p.code||codes.has(p.code)||typeof p.name!=='string'||!p.name||!['Bronx','Brooklyn','Manhattan','Queens','Staten Island'].includes(p.boro)||!p.counts||typeof p.counts!=='object')throw Error('Invalid neighborhood snapshot row');
+    if(typeof p.code!=='string'||!/^(BK|BX|MN|QN|SI)\d{4}$/.test(p.code)||codes.has(p.code)||typeof p.name!=='string'||!p.name||!['Bronx','Brooklyn','Manhattan','Queens','Staten Island'].includes(p.boro)||!p.counts||typeof p.counts!=='object')throw Error('Invalid neighborhood snapshot row');
     codes.add(p.code);
     for(const [year,n] of Object.entries(p.counts))if(!years.includes(Number(year))||!Number.isInteger(n)||n<0)throw Error('Invalid neighborhood count');
   }
@@ -539,13 +539,15 @@ async function loadData({forceLive=false,period=periodMode.value||'ytd'}={}){
   DATA_LOADING=true; retryDataBtn.hidden=true;periodMode.disabled=true;
   [searchBox,baselineYear,comparisonYear,boroFilter,flagFilter,resetBtn].forEach(e=>e.disabled=true);
   try{
-    if(!forceLive){
+    {
       for(const candidate of (period==='ytd'?['ytd','annual']:['annual'])){
         try{
-          const path=candidate==='ytd'?'data/shooting-ytd-2026.json':'data/shooting-summary.json';
-          const response=await fetch(path,{cache:'no-cache',signal:AbortSignal.timeout(10000)});
+          
+          const response=await fetch('data/nta2020-research.json',{cache:'no-cache',signal:AbortSignal.timeout(10000)});
           if(!response.ok)throw Error('Snapshot HTTP '+response.status);
-          const snapshot=validateSnapshot(await response.json(),candidate);
+          const master=await response.json();
+          if(master.geography!=='2020 NTA'||master.areaCount!==262||master.areas?.length!==262||master.boundary!==URLS.ntaGeo||master.source!=='https://data.cityofnewyork.us/api/v3/views/5ucz-vwe8/export.csv?accessType=DOWNLOAD')throw Error('Invalid master geography or provenance');
+          const snapshot=validateSnapshot({schema:1,period:candidate,cutoff:master[candidate].cutoff,source:URLS.shootingsBase,boundary:master.boundary,generatedAt:master.generatedAt,years:master[candidate].years,cityTotals:master[candidate].cityTotals,matchedByYear:master[candidate].matchedByYear,points:master.areas.map(a=>({code:a.code,name:a.name,boro:a.boro,counts:a[candidate],demo:null}))},candidate);
           YEARS=snapshot.years;CITY_TOTALS=snapshot.cityTotals;NTA_POINTS=snapshot.points;
           ACTIVE_PERIOD=candidate;periodMode.value=candidate;
           periodNote.textContent=(candidate==='ytd'?'January 1–September 30 of every selected year; 2026 is incomplete.':'January 1–December 31 of every selected year; 2026 is excluded until complete data are released.')+(candidate!==period?' Requested year-to-date data could not be loaded; showing the full-year snapshot.':'');
@@ -556,54 +558,7 @@ async function loadData({forceLive=false,period=periodMode.value||'ytd'}={}){
         }catch(error){console.warn('Snapshot unavailable:',candidate,error);}
       }
     }
-    ACTIVE_PERIOD='annual';periodMode.value='annual';periodNote.textContent='Full calendar year comparison. 2026 year-to-date requires the validated saved snapshot.';
-    setStatus('<strong>Loading NTA boundary layer.</strong> Pulling the WGS84 NTA boundary GeoJSON. Demographic overlays are temporarily withheld pending source verification.');
-    const geo=await loadBoundaries();
-    const demoMap=parseDemographics();
-    const ntas=(geo.features||[]).map(f=>{const p=f.properties||{};const code=getProp(p,['nta2020','NTA2020','ntacode','NTACode','NTAcode','nta_code'])||'';const name=getProp(p,['ntaname','NTAName','nta_name','name'])||code;const boro=getProp(p,['boroname','BoroName','boro_name','boro'])||'';const centroid=centroidOf(f);return {feature:f,bbox:bboxOf(f),code,name,boro,centroid,demo:matchDemo(p,demoMap),counts:{}}});
-    const shootings=[];
-    const years=Array.from({length:LAST_YEAR-FIRST_YEAR+1},(_,i)=>FIRST_YEAR+i);
-    const totals={}; const globalKeys=new Set();
-    for(let i=0;i<years.length;i+=2){
-      const batch=years.slice(i,i+2);
-      setStatus('<strong>Loading shooting incidents.</strong> Checking complete source records for '+batch.join(' and ')+'.');
-      const results=await Promise.all(batch.map(fetchShootingYear));
-      for(let j=0;j<batch.length;j++){
-        const year=batch[j], rows=results[j];
-        totals[year]=rows.length;
-        for(const row of rows){
-          const key=String(row.incident_key);
-          if(globalKeys.has(key)) throw new Error('Incident key appears in more than one year');
-          globalKeys.add(key);shootings.push({...row,dateInfo:{year}});
-        }
-      }
-    }
-    setStatus('<strong>Assigning incidents to neighborhoods.</strong> Checking spatial matches for '+shootings.length.toLocaleString()+' verified source records.');
-    let assigned=0, skipped=0; const matchedByYear={};
-    for(const s of shootings){
-      const lat=num(s.latitude), lon=num(s.longitude), year=s.dateInfo.year; if(!lat||!lon||!year){skipped++;continue}
-      const pt=[lon,lat];
-      const ptReversed=[lat,lon];
-      let found=null;
-      const boroNorm=norm(s.boro);
-      // First narrow by borough and bbox for speed. Then use a pure JavaScript point-in-polygon test.
-      let candidates=ntas.filter(n=>(!boroNorm||!n.boro||norm(n.boro).includes(boroNorm)||boroNorm.includes(norm(n.boro))) && inBBox(pt,n.bbox));
-      for(const n of candidates){if(pointInFeature(pt,n.feature)){found=n;break}}
-      // Fallback if borough naming differs.
-      if(!found){for(const n of ntas.filter(n=>inBBox(pt,n.bbox))){if(pointInFeature(pt,n.feature)){found=n;break}}}
-      // Last-resort fallback in case a source returns latitude/longitude reversed.
-      if(!found){for(const n of ntas.filter(n=>inBBox(ptReversed,n.bbox))){if(pointInFeature(ptReversed,n.feature)){found=n;break}}}
-      if(found){found.counts[year]=(found.counts[year]||0)+1;matchedByYear[year]=(matchedByYear[year]||0)+1;assigned++} else skipped++;
-    }
-    for(const year of years){
-      if(!matchedByYear[year]) throw new Error('No incidents spatially matched for '+year);
-    }
-    YEARS=years; CITY_TOTALS=totals;
-    NTA_POINTS=ntas.filter(n=>YEARS.some(y=>(n.counts[y]||0)>0)).map(n=>({name:n.name,boro:n.boro,code:n.code,centroid:n.centroid,demo:n.demo,counts:n.counts}));
-    if(!NTA_POINTS.length) throw new Error('No neighborhoods have matched incident records');
-    populateControls(); enableControls(); renderChart();
-    const demoMatches=NTA_POINTS.filter(n=>n.demo).length;
-    setStatus('<strong>Loaded.</strong> '+assigned.toLocaleString()+' of '+shootings.length.toLocaleString()+' source incidents matched '+NTA_POINTS.length.toLocaleString()+' NTAs. '+skipped.toLocaleString()+' unmatched records remain in citywide totals. Embedded demographic profiles matched '+demoMatches.toLocaleString()+' plotted NTAs. '+years.map(y=>y+': '+matchedByYear[y]+'/'+totals[y]).join(' · ')+(typeof Chart==='undefined'?' Chart library unavailable; the findings table remains usable.':''),'ok');
+    throw Error('Validated 2020 NTA master dataset unavailable. Please retry.');
   }catch(err){
     YEARS=[];NTA_POINTS=[];CITY_TOTALS={};
     [searchBox,baselineYear,comparisonYear,boroFilter,flagFilter,resetBtn].forEach(e=>e.disabled=true);
