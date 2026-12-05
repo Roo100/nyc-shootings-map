@@ -1,0 +1,66 @@
+{
+  "reference_period": "2020-2024",
+  "geography": "NYC aggregate from 262 2020 NTAs",
+  "checked": "2026-12-05",
+  "benchmarks": [
+    {
+      "measure": "population",
+      "aggregate": 8483844,
+      "published": 8483844,
+      "match": true
+    },
+    {
+      "measure": "white_nh",
+      "aggregate": 2627063,
+      "published": 2627063,
+      "match": true
+    },
+    {
+      "measure": "black_nh",
+      "aggregate": 1730658,
+      "published": 1730658,
+      "match": true
+    },
+    {
+      "measure": "asian_nh",
+      "aggregate": 1240270,
+      "published": 1240270,
+      "match": true
+    },
+    {
+      "measure": "hispanic",
+      "aggregate": 2420122,
+      "published": 2420122,
+      "match": true
+    },
+    {
+      "measure": "bachelor_plus_pct",
+      "aggregate": 41.6,
+      "published": 41.6,
+      "match": true
+    },
+    {
+      "measure": "less_than_hs_pct",
+      "aggregate": 16.2,
+      "published": 16.2,
+      "match": true
+    },
+    {
+      "measure": "civilian_labor_force_pct",
+      "aggregate": 63.1,
+      "published": 63.1,
+      "match": true
+    },
+    {
+      "measure": "below_poverty_pct",
+      "aggregate": 17.9,
+      "published": 17.9,
+      "match": true
+    }
+  ],
+  "sources": [
+    "https://data.census.gov/table/ACSDP5Y2024.DP05?d=ACS+5-Year+Estimates+Data+Profiles&g=160XX00US3651000_040XX00US36",
+    "https://www.census.gov/quickfacts/fact/table/newyorkcitynewyork/HSG445224"
+  ],
+  "notes": "Citywide external reconciliation only; percentages at published one-decimal precision; less than high school is complement of published high school graduate or higher. Not an independent audit of each NTA. Count MOEs approximate; percentage MOEs not computed. Fixed ACS period; descriptive context only."
+}
