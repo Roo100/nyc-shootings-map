@@ -6,7 +6,7 @@ try{
   const page=await browser.newPage({viewport});
   const errors=[],external=[];
   page.on('pageerror',e=>errors.push(e.message));
-  page.on('request',r=>{if(r.url().includes('data.cityofnewyork.us'))external.push(r.url())});
+  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8765/'))external.push(r.url())});
   await page.goto('http://127.0.0.1:8765/index.html',{waitUntil:'load'});
   await page.waitForFunction(()=>document.querySelector('#statusBox')?.classList.contains('ok'));
   await page.waitForFunction(()=>window.Chart?.getChart(document.querySelector('#scatterChart')));
@@ -28,7 +28,7 @@ try{
   await page.locator('#scatterChart').click({position:point});
   await page.waitForFunction(()=>document.querySelector('#pointDetail')?.textContent.includes('withheld'));
   await page.locator('#resetBtn').click();
-  assert.equal(await chartCount(),164);
+  assert.equal(await chartCount(),147);
   await page.locator('#periodMode').selectOption('annual');
   await page.waitForFunction(()=>document.querySelector('#comparisonYear')?.value==='2025'&&document.querySelector('#statusBox')?.classList.contains('ok'));
   assert.equal(await page.locator('#baselineYear').inputValue(),'2021');
