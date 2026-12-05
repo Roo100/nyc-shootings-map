@@ -22,6 +22,23 @@ def field(d,*names):
     for name in names:
         if key(name) in normal:return normal[key(name)]
     return None
+raw=download(INC)
+reader0=csv.DictReader(io.StringIO(raw.decode('utf-8-sig')))
+records=list(reader0)
+samples=collections.defaultdict(list); coordinate_ranges=collections.defaultdict(collections.Counter)
+for record in records:
+    date=field(record,'occur_date').strip().split('T')[0].split(' ')[0]
+    y=int(date[:4]) if '-' in date else int(date.split('/')[-1])
+    if not 2016<=y<=2026:continue
+    try:
+        lon=float(field(record,'longitude'));lat=float(field(record,'latitude'))
+        if -74.5<lon<-73.5 and 40.3<lat<41.1:
+            coordinate_ranges[y]['valid NYC lon/lat']+=1
+            if len(samples[y])<100:samples[y].append(Point(lon,lat))
+        elif -74.5<lat<-73.5 and 40.3<lon<41.1:coordinate_ranges[y]['reversed']+=1
+        else:coordinate_ranges[y]['outside NYC range']+=1
+    except (ValueError,TypeError):coordinate_ranges[y]['missing']+=1
+print('Coordinate range checks:',dict(coordinate_ranges),flush=True)
 for boundary_url in GEO_URLS:
     try:
         rawgeo=download(boundary_url);geo=json.loads(rawgeo)
@@ -36,11 +53,15 @@ for boundary_url in GEO_URLS:
             areas.append({'code':code,'name':name,'boro':boro,'type':field(p,'ntatype')})
             geometries.append(g)
         assert len(set(a['code'] for a in areas))==262
+        testtree=STRtree(geometries)
+        coverage={y:sum(bool(len(testtree.query(p,predicate='covered_by'))) for p in points)/len(points) for y,points in samples.items() if points}
+        print('Candidate boundary sample coverage:',boundary_url,coverage,flush=True)
+        assert len(coverage)==11 and min(coverage.values())>=0.95,'Boundary does not cover historical NYC incident coordinates'
         break
     except Exception as e:
         print('Boundary source failed validation:',e,flush=True)
 else:raise RuntimeError('No valid 2020 NTA boundary source')
-raw=download(INC);reader=csv.DictReader(io.StringIO(raw.decode('utf-8-sig')))
+reader=csv.DictReader(io.StringIO(raw.decode('utf-8-sig')))
 assert all(field(dict.fromkeys(reader.fieldnames,1),name)==1 for name in ('incident_key','occur_date','boro','latitude','longitude'))
 tree=STRtree(geometries)
 years=list(range(2016,2026)); yyears=list(range(2016,2027))
@@ -72,6 +93,8 @@ for row in reader:
     if full:annual_counts[code][yr]+=1;am[yr]+=1
     if part:ytd_counts[code][yr]+=1;ym[yr]+=1
 assert set(annual)==set(years) and set(ytd)==set(yyears)
+assert all(am[y]/annual[y]>=0.98 for y in years),f'Historical assignment coverage failed: {dict(am)}'
+assert all(ym[y]/ytd[y]>=0.98 for y in yyears),f'YTD assignment coverage failed: {dict(ym)}'
 assert annual[2025]==688 and ytd[2025]==553 and ytd[2026]==489, 'Published benchmark changed; review before replacing data'
 assert all(sum(annual_counts[a['code']][y] for a in areas)==am[y] for y in years)
 assert all(sum(ytd_counts[a['code']][y] for a in areas)==ym[y] for y in yyears)
