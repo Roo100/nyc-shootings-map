@@ -1,0 +1,71 @@
+{
+  "masterGeneratedAt": "2026-12-05T22:30:13.669372+00:00",
+  "masterSHA256": "cdc2ae473551de112e30bd98ac6287443e053ea53bad163d11e1e0856d3e8422",
+  "boundarySHA256": "6d8f5ee8654ad1ffd6ea3975d50287102b2e98375c641bcd9dc23705a82edfc8",
+  "areas": 262,
+  "weights": "symmetric 8 nearest projected centroids plus self; binary",
+  "adjustment": "Benjamini-Yekutieli, two-sided normal approximation, per period",
+  "alpha": 0.05,
+  "results": {
+    "annual-2021": {
+      "hot": 26,
+      "cold": 0,
+      "not_significant": 236,
+      "sensitivity": {
+        "4": {
+          "hot": 12,
+          "cold": 0
+        },
+        "12": {
+          "hot": 33,
+          "cold": 0
+        }
+      }
+    },
+    "annual-2025": {
+      "hot": 24,
+      "cold": 0,
+      "not_significant": 238,
+      "sensitivity": {
+        "4": {
+          "hot": 11,
+          "cold": 0
+        },
+        "12": {
+          "hot": 28,
+          "cold": 0
+        }
+      }
+    },
+    "ytd-2025": {
+      "hot": 26,
+      "cold": 0,
+      "not_significant": 236,
+      "sensitivity": {
+        "4": {
+          "hot": 13,
+          "cold": 0
+        },
+        "12": {
+          "hot": 27,
+          "cold": 0
+        }
+      }
+    },
+    "ytd-2026": {
+      "hot": 16,
+      "cold": 0,
+      "not_significant": 246,
+      "sensitivity": {
+        "4": {
+          "hot": 10,
+          "cold": 0
+        },
+        "12": {
+          "hot": 26,
+          "cold": 0
+        }
+      }
+    }
+  }
+}
