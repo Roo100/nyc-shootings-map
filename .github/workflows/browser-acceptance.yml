@@ -1,10 +1,11 @@
 name: Browser acceptance test
 on:
   push:
-    branches: [repair-dashboard-data-loading-2026-12-05]
+    branches: [research-refresh-2020-nta-2026-12-05]
     paths:
       - '.github/workflows/browser-acceptance.yml'
       - 'tests/browser-acceptance.mjs'
+      - 'index.html'
 permissions:
   contents: read
 jobs:
