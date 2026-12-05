@@ -8,21 +8,61 @@ MASTER=Path("data/nta2020-research.json")
 master=json.loads(MASTER.read_text())
 areas={a["code"]:a for a in master["areas"]}
 assert master["geography"]=="2020 NTA" and len(areas)==262
-crosswalk="https://data.cityofnewyork.us/resource/63ge-mke6.csv?$select=geoid,nta2020&$limit=5000"
+crosswalk_sources=[
+"https://data.cityofnewyork.us/api/v3/views/hm78-6dwm/export.csv?accessType=DOWNLOAD",
+"https://data.cityofnewyork.us/api/views/hm78-6dwm/rows.csv?accessType=DOWNLOAD",
+"https://data.cityofnewyork.us/api/v3/views/63ge-mke6/export.csv?accessType=DOWNLOAD",
+"https://data.cityofnewyork.us/resource/63ge-mke6.csv?$select=geoid,nta2020&$limit=5000"]
 root="https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/"
+import time, re
 def get(url):
-    req=urllib.request.Request(url,headers={"User-Agent":"NYC-NTA-academic-research/1.0"})
-    with urllib.request.urlopen(req,timeout=180) as r: return r.read()
+    for attempt in range(3):
+        try:
+            print("Retrieving",url,flush=True)
+            req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0 (NYC academic research)"})
+            with urllib.request.urlopen(req,timeout=180) as r: return r.read()
+        except Exception as exc:
+            if attempt==2: raise
+            print("Retry:",exc,flush=True)
+            time.sleep(2**attempt)
 def digest(b): return hashlib.sha256(b).hexdigest()
-raw=get(crosswalk)
-lookup={}
-for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))):
-    g,n=r["geoid"].strip(),r["nta2020"].strip()
-    assert len(g)==11 and g.isdigit() and g[:5] in {"36005","36047","36061","36081","36085"},g
-    assert n in areas and (g not in lookup or lookup[g]==n),(g,n)
-    lookup[g]=n
-assert 2200<len(lookup)<5000 and set(lookup.values())==set(areas)
-(OUT/"tract_to_nta.csv").write_bytes(raw)
+def normalize(k): return re.sub("[^a-z0-9]","",k.lower())
+counties={"1":"061","2":"005","3":"047","4":"081","5":"085"}
+valid_counties={"005","047","061","081","085"}
+def parse_crosswalk(raw):
+    lookup={}
+    reader=csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
+    print("Crosswalk columns:",reader.fieldnames,flush=True)
+    for row in reader:
+        r={normalize(k):str(v or "").strip() for k,v in row.items() if k}
+        n=r.get("nta2020") or r.get("ntacode") or r.get("nta2020code")
+        g=r.get("geoid","")
+        if len(g)!=11:
+            county=r.get("countyfips","")
+            tract=r.get("ct2020") or r.get("censustract2020") or ""
+            if not county and r.get("borocode") in counties: county=counties[r["borocode"]]
+            if county.startswith("36") and len(county)==5: county=county[2:]
+            if county.isdigit() and county.zfill(3) in valid_counties:
+                county=county.zfill(3)
+                if len(tract)==6 and tract.isdigit(): g="36"+county+tract
+                elif len(g)>=6 and g[-6:].isdigit(): g="36"+county+g[-6:]
+        assert len(g)==11 and g.isdigit() and g[:2]=="36" and g[2:5] in valid_counties,(g,n)
+        assert n in areas and (g not in lookup or lookup[g]==n),(g,n)
+        lookup[g]=n
+    assert 2200<len(lookup)<5000 and set(lookup.values())==set(areas),(len(lookup),sorted(set(areas)-set(lookup.values())))
+    return lookup
+errors=[]
+for crosswalk in crosswalk_sources:
+    try:
+        raw=get(crosswalk)
+        lookup=parse_crosswalk(raw)
+        break
+    except Exception as exc:
+        errors.append(str(exc))
+        print("Crosswalk candidate rejected:",exc,flush=True)
+else: raise RuntimeError("No official crosswalk passed validation: "+str(errors))
+with (OUT/"tract_to_nta.csv").open("w",newline="") as f:
+    w=csv.writer(f);w.writerow(["geoid","nta2020"]);w.writerows(sorted(lookup.items()))
 spec={
 "B03002":{"population":[1],"white_nh":[3],"black_nh":[4],"asian_nh":[6],"hispanic":[12],"other_nh":[5,7,8,9]},
 "B15003":{"age25plus":[1],"less_than_hs":list(range(2,17)),"bachelor_plus":list(range(22,26))},
