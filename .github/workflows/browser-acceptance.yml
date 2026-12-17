@@ -1,7 +1,7 @@
 name: Browser acceptance test
 on:
   push:
-    branches: [research-refresh-2020-nta-2026-12-05, acs2024-nta-demographics]
+    branches: [research-refresh-2020-nta-2026-12-05, acs2024-nta-demographics, review/shooting-reconciliation-2026-12-17]
     paths:
       - '.github/workflows/browser-acceptance.yml'
       - 'tests/browser-acceptance.mjs'
