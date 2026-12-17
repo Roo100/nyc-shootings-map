@@ -709,9 +709,39 @@ function currentRows(){
 }
 function getFilteredData(){const term=norm(searchBox.value); const b=boroFilter.value, f=flagFilter.value; return currentRows().filter(d=>(!term||norm(d.name).includes(term))&&(b==='all'||d.boro===b)&&(f==='all'||d.flag===f))}
 function buildDatasets(data){const grouped={IMPROVED:[],REDISTRIBUTION:[],WORSENED:[],CHECK:[]}; data.forEach(d=>grouped[d.flag].push({x:d.base,y:d.comp,...d})); return Object.entries(grouped).map(([flag,pts])=>({label:LABELS[flag],data:pts,backgroundColor:COLORS[flag]+'C9',borderColor:'#ffffff',borderWidth:1.25,pointRadius:pts.length>115?4.8:6.2,pointHoverRadius:9,pointHitRadius:11}))}
-function renderStats(data){const counts=data.reduce((a,d)=>(a[d.flag]=(a[d.flag]||0)+1,a),{IMPROVED:0,REDISTRIBUTION:0,WORSENED:0,CHECK:0}); const totalBase=data.reduce((s,d)=>s+d.base,0), totalComp=data.reduce((s,d)=>s+d.comp,0); const change=totalBase?Math.round(((totalComp-totalBase)/totalBase)*100):0; const cards=[['NTAs shown',data.length,'#1F4E79'],['Baseline total',totalBase.toLocaleString(),'#1F4E79'],['Comparison total',totalComp.toLocaleString(),'#1F4E79'],['Fewer shootings',counts.IMPROVED||0,COLORS.IMPROVED],['Filtered change',`${change>0?'+':''}${change}%`,change<=0?COLORS.IMPROVED:COLORS.WORSENED]]; statsBox.innerHTML=cards.map(c=>`<div class="stat-card"><div class="stat-number" style="color:${c[2]}">${c[1]}</div><div class="stat-label">${c[0]}</div></div>`).join('')}
+function renderStats(data){
+  const totalBase=data.reduce((s,d)=>s+d.base,0);
+  const totalComp=data.reduce((s,d)=>s+d.comp,0);
+  const fewer=data.filter(d=>d.comp<d.base).length;
+  const change=totalBase?((totalComp-totalBase)/totalBase)*100:null;
+  const cards=[
+    ['NTAs shown',data.length,'#1F4E79'],
+    ['Baseline assigned (shown)',totalBase.toLocaleString(),'#1F4E79'],
+    ['Comparison assigned (shown)',totalComp.toLocaleString(),'#1F4E79'],
+    ['NTAs with fewer shootings',fewer,COLORS.IMPROVED],
+    ['Filtered change',change===null?'N/A':`${change>0?'+':''}${change.toFixed(1)}%`,change===null?'#1F4E79':change<=0?COLORS.IMPROVED:COLORS.WORSENED]
+  ];
+  statsBox.innerHTML=cards.map(c=>`<div class="stat-card"><div class="stat-number" style="color:${c[2]}">${c[1]}</div><div class="stat-label">${c[0]}</div></div>`).join('');
+}
 function renderTopTable(data){if(!topTableWrap)return; const mode=topTableMetric?.value||'highestComp'; let rows=[...data]; if(mode==='largestIncrease') rows.sort((a,b)=>b.abs-a.abs); else if(mode==='largestDecrease') rows.sort((a,b)=>a.abs-b.abs); else if(mode==='shareShift') rows.sort((a,b)=>b.shareShift-a.shareShift); else rows.sort((a,b)=>b.comp-a.comp); rows=rows.slice(0,10); if(!rows.length){topTableWrap.innerHTML='<div class="small-note">No neighborhoods match the current filters.</div>';return;} topTableWrap.innerHTML=`<table class="top-table"><thead><tr><th>#</th><th>NTA</th><th>Borough</th><th>Category</th><th>${baselineYear.value}</th><th>${comparisonYear.value}</th><th>Change</th><th>Share shift</th></tr></thead><tbody>${rows.map((d,i)=>`<tr><td class="rank">${i+1}</td><td><strong>${d.name}</strong><br><span style="color:#758195;font-size:11px">${d.code||'NTA'}</span></td><td>${d.boro}</td><td><span class="badge" style="color:${COLORS[d.flag]}">${LABELS[d.flag]}</span></td><td>${d.base}</td><td>${d.comp}</td><td><strong>${d.abs>0?'+':''}${d.abs}</strong></td><td>${d.shareShift>0?'+':''}${d.shareShift.toFixed(2)} pts</td></tr>`).join('')}</tbody></table>`;}
-function renderPolicyTakeaway(data){if(!policyTakeaway)return; const by=baselineYear.value, cy=comparisonYear.value; if(!data.length){policyTakeaway.innerHTML='<strong>Policy takeaway:</strong> No neighborhoods match the selected filters.';return;} const totalBase=data.reduce((s,d)=>s+d.base,0), totalComp=data.reduce((s,d)=>s+d.comp,0); const delta=totalComp-totalBase; const improved=data.filter(d=>d.flag==='IMPROVED').length, worsened=data.filter(d=>d.flag==='WORSENED').length, redistribution=data.filter(d=>d.flag==='REDISTRIBUTION').length; const topComp=[...data].sort((a,b)=>b.comp-a.comp).slice(0,3).map(d=>d.name).join(', '); const dir=delta<0?'declined':delta>0?'increased':'remained flat'; policyTakeaway.innerHTML=`<strong>Policy takeaway:</strong> Among the currently filtered NTAs, shootings ${dir} from ${totalBase.toLocaleString()} in ${by} to ${totalComp.toLocaleString()} in ${cy} (${delta>0?'+':''}${delta.toLocaleString()}). ${improved} NTAs had fewer shootings, ${worsened} had more shootings, and ${redistribution} had lower counts but a higher citywide share. Highest comparison-year counts appear in ${topComp||'the selected neighborhoods'}.`; }
+function renderPolicyTakeaway(data){
+  if(!policyTakeaway)return;
+  const by=Number(baselineYear.value),cy=Number(comparisonYear.value);
+  const cityBase=CITY_TOTALS[by],cityComp=CITY_TOTALS[cy];
+  const assignedBase=NTA_POINTS.reduce((s,d)=>s+(d.counts[by]||0),0);
+  const assignedComp=NTA_POINTS.reduce((s,d)=>s+(d.counts[cy]||0),0);
+  const context=`<br>Citywide source totals: ${cityBase.toLocaleString()} in ${by} and ${cityComp.toLocaleString()} in ${cy}. Of these, ${cityBase-assignedBase} and ${cityComp-assignedComp} incidents, respectively, are geographically unmatched. Shares use the citywide source totals, regardless of filters.`;
+  if(!data.length){policyTakeaway.innerHTML='<strong>Policy takeaway:</strong> No neighborhoods match the selected filters.'+context;return;}
+  const totalBase=data.reduce((s,d)=>s+d.base,0);
+  const totalComp=data.reduce((s,d)=>s+d.comp,0);
+  const delta=totalComp-totalBase;
+  const fewer=data.filter(d=>d.comp<d.base).length;
+  const worsened=data.filter(d=>d.comp>d.base).length;
+  const redistribution=data.filter(d=>d.flag==='REDISTRIBUTION').length;
+  const topComp=[...data].sort((a,b)=>b.comp-a.comp).slice(0,3).map(d=>d.name).join(', ');
+  const dir=delta<0?'declined':delta>0?'increased':'remained flat';
+  policyTakeaway.innerHTML=`<strong>Policy takeaway:</strong> Among the displayed NTAs, assigned shootings ${dir} from ${totalBase.toLocaleString()} in ${by} to ${totalComp.toLocaleString()} in ${cy} (${delta>0?'+':''}${delta.toLocaleString()}). ${fewer} NTAs had fewer shootings; ${redistribution} of these had a higher citywide share. ${worsened} NTAs had more shootings. Highest comparison-year counts appear in ${topComp||'the selected neighborhoods'}.`+context;
+}
 const diagonalPlugin={id:'diagonalPlugin',afterDatasetsDraw(chart,args,opts){const{ctx,scales}=chart,x=scales.x,y=scales.y,max=opts.maxValue||60;ctx.save();ctx.beginPath();ctx.moveTo(x.getPixelForValue(0),y.getPixelForValue(0));ctx.lineTo(x.getPixelForValue(max),y.getPixelForValue(max));ctx.strokeStyle='rgba(18,22,79,.35)';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.stroke();ctx.setLineDash([]);ctx.font='12px Arial';ctx.fillStyle='rgba(18,22,79,.70)';ctx.fillText('No change line',x.getPixelForValue(max*.55),y.getPixelForValue(max*.55)-10);ctx.fillStyle='rgba(63,95,56,.72)';ctx.fillText('Below line = fewer shootings',x.getPixelForValue(max*.50),y.getPixelForValue(max*.10));ctx.fillStyle='rgba(196,65,45,.72)';ctx.fillText('Above line = more shootings',x.getPixelForValue(max*.05),y.getPixelForValue(max*.66));ctx.restore()}}; if(typeof Chart!=='undefined')Chart.register(diagonalPlugin);
 function demoBars(demo){
   if(!demo) return '<div class="small-note">Race/ethnicity percentages unavailable (zero eligible population or demographic snapshot unavailable).</div>';
